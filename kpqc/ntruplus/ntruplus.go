@@ -69,6 +69,11 @@ type DecapsulationKey struct {
 	hpk   [symBytes]byte
 }
 
+// GenerateKeyFromReader deterministically generates an NTRU+ key pair from r (e.g. a SHAKE256 XOF).
+func GenerateKeyFromReader(v Variant, r io.Reader) (*DecapsulationKey, *EncapsulationKey, error) {
+	return generateKeyFromReader(v, r)
+}
+
 // GenerateKey generates a fresh NTRU+ key pair for the requested variant using
 // crypto/rand.
 func GenerateKey(v Variant) (*DecapsulationKey, *EncapsulationKey, error) {
@@ -210,8 +215,31 @@ func (dk *DecapsulationKey) Bytes() []byte {
 	return out
 }
 
+// Close wipes sensitive secret key material from memory.
+func (dk *DecapsulationKey) Close() {
+	clear(dk.skRaw)
+	clear(dk.f[:])
+	clear(dk.hinv[:])
+	clear(dk.hpk[:])
+}
+
 // Params returns the parameter metadata for this decapsulation key.
 func (dk *DecapsulationKey) Params() *Params { return dk.p }
+
+// EncapsulateTo writes the 32-byte shared secret into ssDst and ciphertext into ctDst
+// with zero heap allocations.
+func (ek *EncapsulationKey) EncapsulateTo(ssDst, ctDst []byte) error {
+	if len(ssDst) < ssBytes || len(ctDst) < ek.p.CiphertextSize {
+		return ErrInvalidCiphertext
+	}
+	var coins [maxN / 8]byte
+	defer clear(coins[:])
+	if _, err := io.ReadFull(rand.Reader, coins[:ek.p.N/8]); err != nil {
+		return err
+	}
+	ek.encapsulateDerandInto(ssDst[:ssBytes], ctDst[:ek.p.CiphertextSize], coins[:ek.p.N/8])
+	return nil
+}
 
 // Encapsulate generates a 32-byte shared secret and ciphertext using crypto/rand.
 func (ek *EncapsulationKey) Encapsulate() (sharedKey, ciphertext []byte) {
@@ -224,6 +252,13 @@ func (ek *EncapsulationKey) Encapsulate() (sharedKey, ciphertext []byte) {
 }
 
 func (ek *EncapsulationKey) encapsulateDerand(coins []byte) (sharedKey, ciphertext []byte) {
+	ct := make([]byte, ek.p.CiphertextSize)
+	ss := make([]byte, ssBytes)
+	ek.encapsulateDerandInto(ss, ct, coins)
+	return ss, ct
+}
+
+func (ek *EncapsulationKey) encapsulateDerandInto(ss, ct, coins []byte) {
 	p := ek.p
 	n := p.N
 	n8 := n / 8
@@ -256,20 +291,15 @@ func (ek *EncapsulationKey) encapsulateDerand(coins []byte) (sharedKey, cipherte
 	polyBaseMul(&c, &ek.h, &r, p)
 	polyAdd(&c, &c, &m, n)
 
-	ct := make([]byte, p.CiphertextSize)
 	polyToBytes(ct, &c, n)
-
-	ss := make([]byte, ssBytes)
 	copy(ss, buf0[:ssBytes])
-	return ss, ct
 }
 
-// Decapsulate recovers the 32-byte shared secret from ciphertext.
-// Returns ErrDecapsFailed if ciphertext is malformed or fails FO re-encryption verification.
-func (dk *DecapsulationKey) Decapsulate(ciphertext []byte) ([]byte, error) {
+// DecapsulateTo recovers the 32-byte shared secret into ssDst with zero heap allocations.
+func (dk *DecapsulationKey) DecapsulateTo(ssDst, ciphertext []byte) error {
 	p := dk.p
-	if len(ciphertext) != p.CiphertextSize {
-		return nil, ErrInvalidCiphertext
+	if len(ciphertext) != p.CiphertextSize || len(ssDst) < ssBytes {
+		return ErrInvalidCiphertext
 	}
 
 	n := p.N
@@ -294,7 +324,7 @@ func (dk *DecapsulationKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	}()
 
 	if !polyFromBytes(&c, ciphertext, n) {
-		return nil, ErrDecapsFailed
+		return ErrDecapsFailed
 	}
 
 	polyBaseMul(&m0, &c, &dk.f, p)
@@ -317,15 +347,23 @@ func (dk *DecapsulationKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	polyNTT(&r0, p)
 	polyToBytes(buf1[:p.PolyBytes], &r0, n)
 
-	// Constant-time comparison: subtle.ConstantTimeCompare returns 1 if equal, 0 otherwise.
 	eq := subtle.ConstantTimeCompare(buf0[:p.PolyBytes], buf1[:p.PolyBytes])
 	fail |= uint8(1 - eq)
 
 	if fail != 0 {
-		return nil, ErrDecapsFailed
+		return ErrDecapsFailed
 	}
 
+	copy(ssDst[:ssBytes], buf2[:ssBytes])
+	return nil
+}
+
+// Decapsulate recovers the 32-byte shared secret from ciphertext.
+// Returns ErrDecapsFailed if ciphertext is malformed or fails FO re-encryption verification.
+func (dk *DecapsulationKey) Decapsulate(ciphertext []byte) ([]byte, error) {
 	ss := make([]byte, ssBytes)
-	copy(ss, buf2[:ssBytes])
+	if err := dk.DecapsulateTo(ss, ciphertext); err != nil {
+		return nil, err
+	}
 	return ss, nil
 }

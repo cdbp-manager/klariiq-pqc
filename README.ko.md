@@ -20,9 +20,9 @@
 
 | 스위트 (`KEMSuite`) | 표준 규격 | 보안 등급 | 암호문 크기 | 1코어 Seal+Open (4 KiB) | 14코어 병렬 | 공식 KAT 검증 |
 | :--- | :--- | :--- | ---: | ---: | ---: | :--- |
-| **`ML-KEM-1024`** *(기본값)* | NIST FIPS 203 / 국정원 KCMVP 대상 | Category 5 (256비트) | 1,568 B | 210.7 µs (`9.1 KiB`) | ~31.5 µs | Go 표준 `crypto/mlkem` |
-| **`NTRU+1152`** (`768`/`864`) | 국산 KpqC (2025 최종 선정) | Category 5 (256비트) | 1,728 B | **149.8 µs** (`9.2 KiB`) | **17.8 µs (초당 5.6만 건)** | **공식 KAT 300/300 통과** |
-| **`SMAUG-T5`** (`T1`/`T3`) | 국산 KpqC v1.1.1 (2025 최종 선정) | Category 5 (256비트) | 1,376 B | 376.3 µs (`8.7 KiB`) | 39.3 µs (초당 2.5만 건) | **공식 KAT 300/300 통과** |
+| **`ML-KEM-1024`** *(기본값)* | NIST FIPS 203 / 국정원 KCMVP 대상 | Category 5 (256비트) | 1,568 B | 213.2 µs (`9.1 KiB`) | 22.7 µs (초당 4.4만 건) | Go 표준 `crypto/mlkem` |
+| **`SMAUG-T5`** (`T1`/`T3`) | 국산 KpqC v1.1.1 (2025 최종 선정) | Category 5 (256비트) | 1,376 B | **137.6 µs** (`8.7 KiB`) | **15.4 µs (초당 6.5만 건)** | **공식 KAT 300/300 통과** |
+| **`NTRU+1152`** (`768`/`864`) | 국산 KpqC (2025 최종 선정) | Category 5 (256비트) | 1,728 B | **145.1 µs** (`9.2 KiB`) | **17.1 µs (초당 5.9만 건)** | **공식 KAT 300/300 통과** |
 
 > **규정 안내**: `kpqc/ntruplus`와 `kpqc/smaugt`는 공식 KpqC 레퍼런스 규격을 순수 Go로 구현하고 총 600개 공식 KAT 테스트 벡터와 바이트 단위로 100% 일치 검증을 마쳤습니다. 공공·국방 선도 실증, BMT, 암호 민첩성 아키텍처 전환에 즉시 활용할 수 있으며, 국가기관 본사업의 공식 KCMVP 검증필 모듈 인증은 별도의 검증기관 심사 절차를 따릅니다.
 
@@ -32,15 +32,16 @@
 
 ![KLARiiQ Hybrid PQC 성능 벤치마크](assets/benchmark.svg)
 
-Apple M3 Max (`go1.25.0`, `darwin/arm64`) 환경에서 외부 라이브러리 없이 **X25519 + 양자내성 KEM + HKDF-SHA256 + AES-256-GCM** 전 구간을 활성화해 측정한 결과입니다. 원시 KEM 벤치마크(`NTRU+1152` 캡슐화 `22.3 µs`, 역캡슐화 `32.2 µs` · 1 alloc) 및 상세 원본 출력은 [BENCHMARKS.md](BENCHMARKS.md)에서 확인할 수 있습니다.
+Apple M3 Max (`go1.25.0`, `darwin/arm64`) 환경에서 외부 라이브러리 없이 **X25519 + 양자내성 KEM + HKDF-SHA256 + AES-256-GCM** 전 구간을 활성화해 측정한 결과입니다. `SMAUG-T`에 정확 정수 연산 기반 `P = 8,380,417` NTT 가속을 적용해 **원시 캡슐화 `18.3 µs`(기존 Toom-Cook 대비 7.3배 향상)**, **14코어 기준 초당 64,910건**으로 Go 표준 `ML-KEM-1024`보다도 빠른 성능을 순수 Go로 달성했습니다 (공식 KAT 300/300 100% 일치). 상세 원본 출력은 [BENCHMARKS.md](BENCHMARKS.md)에서 확인할 수 있습니다.
 
 | 테스트 항목 | 소요 시간 | 처리량 | 힙 메모리 할당 | 할당 횟수 |
 | :--- | ---: | ---: | ---: | ---: |
 | 기존 `Seal + Open` (4 KiB, JSON, 1코어, ML-KEM-1024) | 307.3 µs | ~3,254 ops/s | 64.9 KiB | 55 |
-| `Sealer + Opener` (4 KiB, Binary, 1코어, ML-KEM-1024) | 210.7 µs | ~4,746 ops/s | **9.1 KiB (-86%)** | **21 (-62%)** |
-| **`Sealer + Opener` (4 KiB, Binary, 1코어, KpqC NTRU+1152)** | **149.8 µs** | **~6,675 ops/s** | **9.2 KiB** | **21** |
-| **`Sealer + Opener` (4 KiB, Binary, 14코어, KpqC NTRU+1152)** | **17.8 µs** | **~56,284건/초** | **9.2 KiB** | **21** |
-| `Sealer + Opener` (4 KiB, Binary, 14코어, KpqC SMAUG-T5) | 39.3 µs | ~25,426건/초 | **8.7 KiB** | **21** |
+| `Sealer + Opener` (4 KiB, Binary, 1코어, ML-KEM-1024) | 213.2 µs | ~4,691 ops/s | **9.1 KiB (-86%)** | **21 (-62%)** |
+| **`Sealer + Opener` (4 KiB, Binary, 1코어, KpqC SMAUG-T5)** | **137.6 µs** | **~7,268 ops/s** | **8.7 KiB** | **21** |
+| **`Sealer + Opener` (4 KiB, Binary, 14코어, KpqC SMAUG-T5)** | **15.4 µs** | **~64,910건/초** | **8.7 KiB** | **21** |
+| **`Sealer + Opener` (4 KiB, Binary, 1코어, KpqC NTRU+1152)** | **145.1 µs** | **~6,892 ops/s** | **9.2 KiB** | **21** |
+| **`Sealer + Opener` (4 KiB, Binary, 14코어, KpqC NTRU+1152)** | **17.1 µs** | **~58,558건/초** | **9.2 KiB** | **21** |
 | **`Session` 암·복호화 (4 KiB, 14코어, 전 스위트 공통)** | **318 ns** | **~3,147,623건/초 (12.89 GB/s)** | **672 B** | **4** |
 | `SealStream` (16 MiB 파일, 1코어, 전 스위트 공통) | 2.73 ms | **6.15 GB/s** (`6,153 MB/s`) | **7.9 KiB (O(1) RAM)** | **16** |
 | **`SealStreamParallel` / `OpenStreamParallel` (16 MiB, 14코어)** | **0.88–0.92 ms** | **18.32–18.97 GB/s** | 88–95 KiB | ~835 |
