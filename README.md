@@ -1,5 +1,7 @@
 # KLARiiQ Hybrid PQC (`klariiq-pqc`)
 
+**English** | [한국어](README.ko.md)
+
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go)](https://go.dev/)
 [![FIPS 203 ML-KEM-1024](https://img.shields.io/badge/NIST-FIPS%20203%20ML--KEM--1024-2C323C)](https://csrc.nist.gov/pubs/fips/203/final)
 [![Streaming 5.9 GB/s](https://img.shields.io/badge/Streaming-5.9%20GB%2Fs%20O(1)%20RAM-E0002B)](BENCHMARKS.md)
@@ -7,15 +9,13 @@
 
 Zero-dependency, high-throughput Go library and CLI for **Hybrid Post-Quantum Envelope & Stream Encryption**, developed and open-sourced by **CodeBPlat Inc. (KLARiiQ)** for transparent cryptographic verification.
 
-> **한국어 안내**: 주식회사 코드비플랫(KLARiiQ)이 투명한 보안 검증을 위해 오픈소스로 공개하는 **외부 의존성 제로(Go 표준 라이브러리 100%) 초고성능 하이브리드 양자내성암호(PQC) 봉투·스트리밍 암호화 라이브러리 및 CLI**입니다.
-
 ---
 
-## Performance Benchmarks (실측 성능)
+## Performance Benchmarks
 
 ![KLARiiQ Hybrid PQC v1.1.0 Performance Benchmarks](assets/benchmark.svg)
 
-Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`, full **X25519 + NIST FIPS 203 ML-KEM-1024 + AES-256-GCM**, zero external dependencies). See [BENCHMARKS.md](BENCHMARKS.md) for raw output and reproduction steps.
+Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`) with full **X25519 + NIST FIPS 203 ML-KEM-1024 + AES-256-GCM** enabled and zero external dependencies. See [BENCHMARKS.md](BENCHMARKS.md) for raw output and reproduction steps.
 
 | Workload | Latency / op | Throughput | Heap / op | Allocs / op |
 | :--- | ---: | ---: | ---: | ---: |
@@ -28,7 +28,7 @@ Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`, full **X25519 + NIST FIPS 
 
 ---
 
-## Cryptographic Construction (암호 설계)
+## Cryptographic Construction
 
 | Component | Algorithm | Standard |
 | :--- | :--- | :--- |
@@ -38,11 +38,11 @@ Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`, full **X25519 + NIST FIPS 
 | Authenticated Encryption | **AES-256-GCM** (random 96-bit nonce, AAD-bound, hardware AES-NI / ARMv8) | NIST SP 800-38D |
 
 ### Security Properties
-- **Hybrid Guarantee (하이브리드 이중 안전성)**: Confidentiality holds as long as **either** classical X25519 **or** post-quantum ML-KEM-1024 remains unbroken.
+- **Hybrid Guarantee**: Confidentiality holds as long as **either** classical X25519 **or** post-quantum ML-KEM-1024 remains unbroken.
 - **Harvest Now, Decrypt Later (HNDL) Protection**: Defends stored data, wrapped DEKs, and multi-gigabyte file transfers against future cryptographically relevant quantum computers.
 - **Stream Integrity**: `SealStream` / `OpenStream` binds the full binary header, caller AAD, 64-bit chunk index, and final-chunk flag into every 64 KiB AES-256-GCM tag — cryptographically preventing chunk reordering, dropping, duplication, trailing bytes, or premature truncation.
 - **Lock-Free & Zeroized**: `Sealer` and `Opener` are safe for concurrent goroutine use with zero locks, and immediately wipe ephemeral shared secrets and derived keys with `clear()`.
-- **Zero Third-Party Dependencies**: 100% audited Go standard library.
+- **Zero Third-Party Dependencies**: Built 100% on the audited Go standard library.
 
 ---
 
@@ -52,7 +52,7 @@ Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`, full **X25519 + NIST FIPS 
 go get github.com/cdbp-manager/klariiq-pqc@v1.1.0
 ```
 
-### High-Throughput Reusable `Sealer` / `Opener` (Binary & JSON)
+### Reusable High-Throughput `Sealer` / `Opener` (Binary & JSON)
 
 ```go
 package main
@@ -138,4 +138,4 @@ go test -run='^$' -bench=. -benchmem -benchtime=1s ./...
 
 ## License
 
-Apache License 2.0 — Copyright © 2026 CodeBPlat Inc. (주식회사 코드비플랫).
+Apache License 2.0 — Copyright © 2026 CodeBPlat Inc.
