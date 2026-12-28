@@ -1,5 +1,7 @@
 # Performance Benchmarks (`klariiq-pqc v1.1.0`)
 
+![KLARiiQ Hybrid PQC v1.1.0 Performance Benchmarks](assets/benchmark.svg)
+
 All benchmarks were executed using Go's standard benchmarking suite without `-race` (`go test -run='^$' -bench=. -benchmem -benchtime=1s ./...`) to measure production performance with full **X25519 + NIST FIPS 203 ML-KEM-1024 + HKDF-SHA256 + AES-256-GCM** security enabled.
 
 ## Test Environment

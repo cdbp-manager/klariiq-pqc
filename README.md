@@ -13,6 +13,8 @@ Zero-dependency, high-throughput Go library and CLI for **Hybrid Post-Quantum En
 
 ## Performance Benchmarks (실측 성능)
 
+![KLARiiQ Hybrid PQC v1.1.0 Performance Benchmarks](assets/benchmark.svg)
+
 Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`, full **X25519 + NIST FIPS 203 ML-KEM-1024 + AES-256-GCM**, zero external dependencies). See [BENCHMARKS.md](BENCHMARKS.md) for raw output and reproduction steps.
 
 | Workload | Latency / op | Throughput | Heap / op | Allocs / op |
