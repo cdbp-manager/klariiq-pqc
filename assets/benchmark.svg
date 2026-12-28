@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" width="920" height="420" role="img" aria-label="KLARiiQ Hybrid PQC v1.1.0 Benchmark Results">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 440" width="920" height="440" role="img" aria-label="KLARiiQ Hybrid PQC v1.2.0 Benchmark Results">
   <defs>
     <style>
       text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
@@ -10,95 +10,90 @@
       .label-muted { font-size: 10.5px; font-weight: 500; fill: #6B7280; }
       .val { font-size: 12px; font-weight: 800; fill: #2C323C; }
       .val-accent { font-size: 12.5px; font-weight: 800; fill: #E0002B; }
-      .kpi-big { font-size: 26px; font-weight: 900; fill: #2C323C; letter-spacing: -0.6px; }
-      .kpi-big-accent { font-size: 26px; font-weight: 900; fill: #E0002B; letter-spacing: -0.6px; }
+      .kpi-big { font-size: 25px; font-weight: 900; fill: #2C323C; letter-spacing: -0.6px; }
+      .kpi-big-accent { font-size: 25px; font-weight: 900; fill: #E0002B; letter-spacing: -0.6px; }
       .kpi-lbl { font-size: 11px; font-weight: 600; fill: #6B7280; }
-      .foot { font-size: 10.5px; font-weight: 500; fill: #858E9D; }
     </style>
   </defs>
 
   <!-- Card Background -->
-  <rect x="0.5" y="0.5" width="919" height="419" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
+  <rect x="0.5" y="0.5" width="919" height="439" rx="12" fill="#FFFFFF" stroke="#E5E7EB" stroke-width="1"/>
 
   <!-- Header -->
-  <text x="32" y="38" class="title">KLARiiQ Hybrid PQC (v1.1.0) — Production Benchmarks</text>
+  <text x="32" y="38" class="title">KLARiiQ Hybrid PQC (v1.2.0) — Production Benchmarks</text>
   <text x="32" y="57" class="subtitle">X25519 + NIST FIPS 203 ML-KEM-1024 + HKDF-SHA256 + AES-256-GCM · Apple M3 Max (14C) · Go 1.25 · 0 external deps</text>
   <line x1="32" y1="74" x2="888" y2="74" stroke="#EAEDF1" stroke-width="1"/>
 
   <!-- Top KPI Strip -->
   <g transform="translate(32, 92)">
-    <text x="0" y="24" class="kpi-big-accent">5.95 GB/s</text>
-    <text x="0" y="42" class="kpi-lbl">Streaming Decrypt (O(1) RAM)</text>
+    <text x="0" y="24" class="kpi-big-accent">18.94 GB/s</text>
+    <text x="0" y="42" class="kpi-lbl">Parallel Stream Decrypt (10 GB / 0.53s)</text>
 
-    <text x="225" y="24" class="kpi-big">5.66 GB/s</text>
-    <text x="225" y="42" class="kpi-lbl">Streaming Encrypt (64 KiB frames)</text>
+    <text x="235" y="24" class="kpi-big">3.11M /s</text>
+    <text x="235" y="42" class="kpi-lbl">Session 4 KiB Enc+Dec (321 ns/op)</text>
 
-    <text x="455" y="24" class="kpi-big-accent">39,153 /s</text>
-    <text x="455" y="42" class="kpi-lbl">Parallel Full Seal+Open (25.5 µs/op)</text>
+    <text x="465" y="24" class="kpi-big-accent">43,985 /s</text>
+    <text x="465" y="42" class="kpi-lbl">Full Per-Msg KEM+AEAD (22.7 µs/op)</text>
 
-    <text x="690" y="24" class="kpi-big">-83.6%</text>
-    <text x="690" y="42" class="kpi-lbl">Heap Reduction (67.3 → 11.0 KiB)</text>
+    <text x="705" y="24" class="kpi-big">-86.0%</text>
+    <text x="705" y="42" class="kpi-lbl">Heap Reduction (64.9 → 9.1 KiB)</text>
   </g>
   <line x1="32" y1="152" x2="888" y2="152" stroke="#EAEDF1" stroke-width="1"/>
 
-  <!-- Left Panel: Envelope Throughput (4 KiB Seal + Open) -->
+  <!-- Left Panel: Streaming File Throughput (16 MiB) -->
   <g transform="translate(32, 178)">
-    <text x="0" y="0" class="panel-title">Envelope Throughput (4 KiB Full Seal + Open)</text>
-    <text x="0" y="16" class="panel-sub">Higher is better · Operations per second (ops/s)</text>
+    <text x="0" y="0" class="panel-title">Large-File Streaming Throughput (16 MiB · 64 KiB frames)</text>
+    <text x="0" y="16" class="panel-sub">Higher is better · Single Hybrid PQC KEM + chunked AES-256-GCM</text>
 
-    <!-- Row 1: Legacy -->
-    <text x="0" y="46" class="label">Legacy JSON (1C)</text>
-    <text x="395" y="46" text-anchor="end" class="val">3,093 ops/s</text>
-    <rect x="0" y="54" width="395" height="12" rx="6" fill="#F2F4F7"/>
-    <rect x="0" y="54" width="31" height="12" rx="6" fill="#9CA3AF"/>
-    <text x="0" y="79" class="label-muted">323.3 µs/op · 67.3 KiB/op</text>
+    <text x="0" y="50" class="label">SealStream (Single-Core · O(1) RAM)</text>
+    <text x="395" y="50" text-anchor="end" class="val">5.99 GB/s</text>
+    <rect x="0" y="58" width="395" height="14" rx="7" fill="#F2F4F7"/>
+    <rect x="0" y="58" width="125" height="14" rx="7" fill="#6B7280"/>
+    <text x="0" y="86" class="label-muted">5,993 MB/s · 7.8 KiB total heap (16 allocs)</text>
 
-    <!-- Row 2: Sealer/Opener JSON -->
-    <text x="0" y="102" class="label">Sealer/Opener JSON (1C)</text>
-    <text x="395" y="102" text-anchor="end" class="val">4,415 ops/s</text>
-    <rect x="0" y="110" width="395" height="12" rx="6" fill="#F2F4F7"/>
-    <rect x="0" y="110" width="45" height="12" rx="6" fill="#6B7280"/>
-    <text x="0" y="135" class="label-muted">226.5 µs/op · 40.4 KiB/op (-40% heap)</text>
+    <text x="0" y="114" class="label">SealStreamParallel (Multi-Core Encrypt)</text>
+    <text x="395" y="114" text-anchor="end" class="val">18.57 GB/s</text>
+    <rect x="0" y="122" width="395" height="14" rx="7" fill="#F2F4F7"/>
+    <rect x="0" y="122" width="387" height="14" rx="7" fill="#2C323C"/>
+    <text x="0" y="150" class="label-muted">18,571 MB/s · 0.90 ms / 16 MiB · 100% single-core compatible</text>
 
-    <!-- Row 3: Sealer/Opener Binary -->
-    <text x="0" y="158" class="label">Sealer/Opener Binary (1C)</text>
-    <text x="395" y="158" text-anchor="end" class="val">4,539 ops/s</text>
-    <rect x="0" y="166" width="395" height="12" rx="6" fill="#F2F4F7"/>
-    <rect x="0" y="166" width="46" height="12" rx="6" fill="#2C323C"/>
-    <text x="0" y="191" class="label-muted">220.3 µs/op · 11.0 KiB/op (-84% heap)</text>
-
-    <!-- Row 4: Parallel Binary -->
-    <text x="0" y="214" class="label">Sealer/Opener Binary (14C Parallel)</text>
-    <text x="395" y="214" text-anchor="end" class="val-accent">39,153 ops/s</text>
-    <rect x="0" y="222" width="395" height="12" rx="6" fill="#F2F4F7"/>
-    <rect x="0" y="222" width="395" height="12" rx="6" fill="#E0002B"/>
+    <text x="0" y="178" class="label">OpenStreamParallel (Multi-Core Decrypt &amp; Verify)</text>
+    <text x="395" y="178" text-anchor="end" class="val-accent">18.94 GB/s</text>
+    <rect x="0" y="186" width="395" height="14" rx="7" fill="#F2F4F7"/>
+    <rect x="0" y="186" width="395" height="14" rx="7" fill="#E0002B"/>
+    <text x="0" y="214" class="label-muted">18,942 MB/s · 0.89 ms / 16 MiB · Reorder &amp; truncation proof</text>
   </g>
 
   <!-- Vertical Divider -->
-  <line x1="464" y1="172" x2="464" y2="392" stroke="#EAEDF1" stroke-width="1"/>
+  <line x1="464" y1="172" x2="464" y2="412" stroke="#EAEDF1" stroke-width="1"/>
 
-  <!-- Right Panel: Streaming AEAD Throughput + Memory Footprint -->
+  <!-- Right Panel: Message & Session Throughput (4 KiB Enc+Dec) -->
   <g transform="translate(494, 178)">
-    <text x="0" y="0" class="panel-title">Streaming File Throughput (16 MiB · O(1) RAM)</text>
-    <text x="0" y="16" class="panel-sub">1 Hybrid PQC KEM handshake + 64 KiB AES-256-GCM frames</text>
+    <text x="0" y="0" class="panel-title">4 KiB Message Throughput (Full Seal+Open vs Session)</text>
+    <text x="0" y="16" class="panel-sub">Higher is better · Operations per second (ops/s)</text>
 
-    <!-- Stream Seal -->
-    <text x="0" y="50" class="label">SealStream (Encrypt)</text>
-    <text x="394" y="50" text-anchor="end" class="val">5.66 GB/s</text>
-    <rect x="0" y="58" width="394" height="16" rx="8" fill="#F2F4F7"/>
-    <rect x="0" y="58" width="375" height="16" rx="8" fill="#2C323C"/>
-    <text x="0" y="88" class="label-muted">5,657.6 MB/s · 2.97 ms / 16 MiB · 8.8 KiB heap (32 allocs)</text>
+    <text x="0" y="48" class="label">Legacy JSON Seal+Open (1C)</text>
+    <text x="394" y="48" text-anchor="end" class="val">3,254 /s</text>
+    <rect x="0" y="56" width="394" height="11" rx="5.5" fill="#F2F4F7"/>
+    <rect x="0" y="56" width="12" height="11" rx="5.5" fill="#9CA3AF"/>
+    <text x="0" y="79" class="label-muted">307.3 µs/op · 64.9 KiB · 55 allocs</text>
 
-    <!-- Stream Open -->
-    <text x="0" y="118" class="label">OpenStream (Decrypt &amp; Authenticate)</text>
-    <text x="394" y="118" text-anchor="end" class="val-accent">5.95 GB/s</text>
-    <rect x="0" y="126" width="394" height="16" rx="8" fill="#F2F4F7"/>
-    <rect x="0" y="126" width="394" height="16" rx="8" fill="#E0002B"/>
-    <text x="0" y="156" class="label-muted">5,948.8 MB/s · 2.82 ms / 16 MiB · 6.3 KiB heap (28 allocs)</text>
+    <text x="0" y="102" class="label">Binary Sealer/Opener (14C · Full KEM/msg)</text>
+    <text x="394" y="102" text-anchor="end" class="val">43,985 /s</text>
+    <rect x="0" y="110" width="394" height="11" rx="5.5" fill="#F2F4F7"/>
+    <rect x="0" y="110" width="44" height="11" rx="5.5" fill="#6B7280"/>
+    <text x="0" y="133" class="label-muted">22.7 µs/op · 9.1 KiB (-86%) · 21 allocs (-62%)</text>
 
-    <!-- Heap Allocation Comparison Box -->
-    <rect x="0" y="176" width="394" height="58" rx="8" fill="#F8F9FB" stroke="#EAEDF1" stroke-width="1"/>
-    <text x="14" y="196" class="label">Memory Efficiency (4 KiB Envelope Heap / op)</text>
-    <text x="14" y="218" class="label-muted">Legacy JSON: 67.3 KiB  →  Binary v1.1.0: 11.0 KiB (-83.6%)  ·  clear() zeroized</text>
+    <text x="0" y="156" class="label">Hybrid PQC Session (1C · Amortized KEM)</text>
+    <text x="394" y="156" text-anchor="end" class="val">656,598 /s</text>
+    <rect x="0" y="164" width="394" height="11" rx="5.5" fill="#F2F4F7"/>
+    <rect x="0" y="164" width="118" height="11" rx="5.5" fill="#2C323C"/>
+    <text x="0" y="187" class="label-muted">1.52 µs/op · 2.69 GB/s · 672 B · 4 allocs</text>
+
+    <text x="0" y="210" class="label">Hybrid PQC Session (14C Parallel)</text>
+    <text x="394" y="210" text-anchor="end" class="val-accent">3,114,295 /s</text>
+    <rect x="0" y="218" width="394" height="11" rx="5.5" fill="#F2F4F7"/>
+    <rect x="0" y="218" width="394" height="11" rx="5.5" fill="#E0002B"/>
+    <text x="0" y="241" class="label-muted">0.32 µs/op (321 ns) · 12.76 GB/s · 957× vs Legacy</text>
   </g>
 </svg>

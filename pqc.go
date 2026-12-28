@@ -15,7 +15,6 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/ecdh"
-	"crypto/hmac"
 	"crypto/mlkem"
 	"crypto/rand"
 	"crypto/sha256"
@@ -39,6 +38,7 @@ const (
 	wireMagic        = "KPQC"
 	wireModeBinary   = 0x01
 	wireModeStream   = 0x02
+	wireModeSession  = 0x03
 	wireKeyIDLen     = 6
 	wireX25519PubLen = 32
 	wireMLKEMCTLen   = mlkem.CiphertextSize1024 // 1568 bytes
@@ -56,6 +56,7 @@ var (
 	ErrUnsupportedAlg   = errors.New("pqc: unsupported envelope version or algorithm")
 	ErrDecryptionFailed = errors.New("pqc: authentication or decryption failed")
 	ErrTruncatedStream  = errors.New("pqc: stream truncated before final chunk")
+	ErrSessionExhausted = errors.New("pqc: session rekey limit reached or session closed")
 )
 
 // PublicKey holds the classical X25519 and post-quantum ML-KEM-1024 public keys.
@@ -89,36 +90,59 @@ type Envelope struct {
 // Sealer holds pre-parsed X25519 + ML-KEM-1024 public keys for high-throughput
 // encryption. Safe for concurrent use by multiple goroutines without locking.
 type Sealer struct {
-	keyID    string
-	keyIDRaw [wireKeyIDLen]byte
-	xPub     *ecdh.PublicKey
-	xPubRaw  [wireX25519PubLen]byte
-	mlEK     *mlkem.EncapsulationKey1024
+	keyID      string
+	keyIDBytes []byte
+	keyIDRaw   [wireKeyIDLen]byte
+	xPub       *ecdh.PublicKey
+	xPubRaw    [wireX25519PubLen]byte
+	mlEK       *mlkem.EncapsulationKey1024
 }
 
 // Opener holds pre-expanded X25519 + ML-KEM-1024 private keys for high-throughput
 // decryption. Safe for concurrent use by multiple goroutines without locking.
 type Opener struct {
-	keyID    string
-	keyIDRaw [wireKeyIDLen]byte
-	xPriv    *ecdh.PrivateKey
-	xPubRaw  [wireX25519PubLen]byte
-	mlDK     *mlkem.DecapsulationKey1024
+	keyID      string
+	keyIDBytes []byte
+	keyIDRaw   [wireKeyIDLen]byte
+	xPriv      *ecdh.PrivateKey
+	xPubRaw    [wireX25519PubLen]byte
+	mlDK       *mlkem.DecapsulationKey1024
 }
 
-// hkdfSHA256Into derives a 32-byte key per RFC 5869 directly into out (zero heap alloc for key).
-func hkdfSHA256Into(out *[32]byte, ikm, salt, info []byte) {
-	extract := hmac.New(sha256.New, salt)
-	extract.Write(ikm)
-	var prk [32]byte
-	extract.Sum(prk[:0])
+// hmacSHA256Stack computes RFC 2104 HMAC-SHA256 strictly on the stack (zero heap allocations).
+// key must be <= 64 bytes and msg <= 192 bytes (true for all internal HKDF calls).
+func hmacSHA256Stack(out *[32]byte, key, msg []byte) {
+	var ipad [64 + 192]byte
+	var opad [64 + 32]byte
+	for i := 0; i < 64; i++ {
+		var kb byte
+		if i < len(key) {
+			kb = key[i]
+		}
+		ipad[i] = kb ^ 0x36
+		opad[i] = kb ^ 0x5c
+	}
+	n := copy(ipad[64:], msg)
+	inner := sha256.Sum256(ipad[:64+n])
+	copy(opad[64:], inner[:])
+	*out = sha256.Sum256(opad[:96])
+	clear(ipad[:])
+	clear(opad[:])
+	clear(inner[:])
+}
 
-	expand := hmac.New(sha256.New, prk[:])
-	expand.Write(info)
-	expand.Write([]byte{0x01})
-	expand.Sum(out[:0])
+// hkdfSHA256Into derives a 32-byte key per RFC 5869 strictly on the stack (zero heap allocations).
+func hkdfSHA256Into(out *[32]byte, ikm, salt, info []byte) {
+	var prk [32]byte
+	hmacSHA256Stack(&prk, salt, ikm)
+
+	var expandMsg [192]byte
+	n := copy(expandMsg[:], info)
+	expandMsg[n] = 0x01
+	hmacSHA256Stack(out, prk[:], expandMsg[:n+1])
 
 	clear(prk[:])
+	clear(expandMsg[:n+1])
 }
 
 func computeKeyIDRaw(xPub, mlEK []byte) (string, [wireKeyIDLen]byte) {
@@ -143,7 +167,7 @@ func buildAAD(keyID string, userAAD []byte) []byte {
 	return out
 }
 
-func deriveHybridKey(out *[32]byte, xSS, mlSS []byte, keyID string, xEPK, xPub []byte) {
+func deriveHybridKey(out *[32]byte, xSS, mlSS, keyIDBytes, xEPK, xPub []byte) {
 	var ikm [64]byte
 	copy(ikm[:32], xSS)
 	copy(ikm[32:], mlSS)
@@ -153,7 +177,7 @@ func deriveHybridKey(out *[32]byte, xSS, mlSS []byte, keyID string, xEPK, xPub [
 	n += copy(info[n:], xEPK)
 	n += copy(info[n:], xPub)
 
-	hkdfSHA256Into(out, ikm[:], []byte(keyID), info[:n])
+	hkdfSHA256Into(out, ikm[:], keyIDBytes, info[:n])
 	clear(ikm[:])
 }
 
@@ -223,10 +247,11 @@ func NewSealer(pub *PublicKey) (*Sealer, error) {
 	}
 	keyID, keyIDRaw := computeKeyIDRaw(xPubBytes, ekBytes)
 	s := &Sealer{
-		keyID:    keyID,
-		keyIDRaw: keyIDRaw,
-		xPub:     xPub,
-		mlEK:     ek,
+		keyID:      keyID,
+		keyIDBytes: []byte(keyID),
+		keyIDRaw:   keyIDRaw,
+		xPub:       xPub,
+		mlEK:       ek,
 	}
 	copy(s.xPubRaw[:], xPubBytes)
 	return s, nil
@@ -263,10 +288,11 @@ func NewOpener(priv *PrivateKey) (*Opener, error) {
 	xPubBytes := xPriv.PublicKey().Bytes()
 	keyID, keyIDRaw := computeKeyIDRaw(xPubBytes, dk.EncapsulationKey().Bytes())
 	o := &Opener{
-		keyID:    keyID,
-		keyIDRaw: keyIDRaw,
-		xPriv:    xPriv,
-		mlDK:     dk,
+		keyID:      keyID,
+		keyIDBytes: []byte(keyID),
+		keyIDRaw:   keyIDRaw,
+		xPriv:      xPriv,
+		mlDK:       dk,
 	}
 	copy(o.xPubRaw[:], xPubBytes)
 	return o, nil
@@ -291,7 +317,7 @@ func (s *Sealer) encapsulate(keyOut *[32]byte) (xEPK []byte, mlCT []byte, err er
 	defer clear(mlSS)
 
 	xEPK = xEph.PublicKey().Bytes()
-	deriveHybridKey(keyOut, xSS, mlSS, s.keyID, xEPK, s.xPubRaw[:])
+	deriveHybridKey(keyOut, xSS, mlSS, s.keyIDBytes, xEPK, s.xPubRaw[:])
 	return xEPK, mlCT, nil
 }
 
@@ -313,7 +339,7 @@ func (o *Opener) decapsulate(keyOut *[32]byte, xEPKBytes, mlCT []byte) error {
 	}
 	defer clear(mlSS)
 
-	deriveHybridKey(keyOut, xSS, mlSS, o.keyID, xEPKBytes, o.xPubRaw[:])
+	deriveHybridKey(keyOut, xSS, mlSS, o.keyIDBytes, xEPKBytes, o.xPubRaw[:])
 	return nil
 }
 
@@ -436,10 +462,18 @@ func (s *Sealer) SealBinaryAppend(dst, plaintext, aad []byte) ([]byte, error) {
 	dst = append(dst, nonce[:]...)
 	header := dst[base : base+BinaryHeaderSize]
 
-	// Bind full binary header + caller AAD into AES-GCM tag (prevents header tampering).
-	fullAAD := make([]byte, 0, len(header)+len(aad))
-	fullAAD = append(fullAAD, header...)
-	fullAAD = append(fullAAD, aad...)
+	// Bind full binary header + caller AAD into AES-GCM tag using stack buffer (zero heap alloc for <=256B AAD).
+	var aadStack [BinaryHeaderSize + 256]byte
+	var fullAAD []byte
+	if len(aad) <= 256 {
+		n := copy(aadStack[:], header)
+		n += copy(aadStack[n:], aad)
+		fullAAD = aadStack[:n]
+	} else {
+		fullAAD = make([]byte, 0, len(header)+len(aad))
+		fullAAD = append(fullAAD, header...)
+		fullAAD = append(fullAAD, aad...)
+	}
 
 	dst = gcm.Seal(dst, nonce[:], plaintext, fullAAD)
 	return dst, nil
@@ -484,9 +518,17 @@ func (o *Opener) OpenBinaryAppend(dst, wire, aad []byte) ([]byte, error) {
 		return nil, err
 	}
 
-	fullAAD := make([]byte, 0, BinaryHeaderSize+len(aad))
-	fullAAD = append(fullAAD, wire[:BinaryHeaderSize]...)
-	fullAAD = append(fullAAD, aad...)
+	var aadStack [BinaryHeaderSize + 256]byte
+	var fullAAD []byte
+	if len(aad) <= 256 {
+		n := copy(aadStack[:], wire[:BinaryHeaderSize])
+		n += copy(aadStack[n:], aad)
+		fullAAD = aadStack[:n]
+	} else {
+		fullAAD = make([]byte, 0, BinaryHeaderSize+len(aad))
+		fullAAD = append(fullAAD, wire[:BinaryHeaderSize]...)
+		fullAAD = append(fullAAD, aad...)
+	}
 
 	pt, err := gcm.Open(dst, nonce, ct, fullAAD)
 	if err != nil {

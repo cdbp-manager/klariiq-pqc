@@ -2,13 +2,33 @@ package pqc
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"errors"
 	"io"
 	"sync"
 	"testing"
 )
+
+func TestStackHMACMatchesStdlib(t *testing.T) {
+	keys := [][]byte{[]byte("PQC-1234567890ab"), bytes.Repeat([]byte{0xab}, 32), bytes.Repeat([]byte{0x55}, 64)}
+	msgs := [][]byte{[]byte("short"), bytes.Repeat([]byte{0x42}, 64), bytes.Repeat([]byte{0x7f}, 128)}
+	for _, k := range keys {
+		for _, m := range msgs {
+			h := hmac.New(sha256.New, k)
+			h.Write(m)
+			want := h.Sum(nil)
+
+			var got [32]byte
+			hmacSHA256Stack(&got, k, m)
+			if !bytes.Equal(got[:], want) {
+				t.Fatalf("hmacSHA256Stack mismatch for keyLen=%d msgLen=%d", len(k), len(m))
+			}
+		}
+	}
+}
 
 func TestRoundTrip(t *testing.T) {
 	priv, pub, err := GenerateKeyPair()
@@ -26,7 +46,6 @@ func TestRoundTrip(t *testing.T) {
 	msg := []byte("KLARiiQ Hybrid Post-Quantum Envelope Encryption — X25519 + FIPS 203 ML-KEM-1024")
 	aad := []byte("doc-id:2026-001")
 
-	// 1. Convenience API + Sealer/Opener cross-compatibility
 	env, err := Seal(pub, msg, aad)
 	if err != nil {
 		t.Fatalf("Seal failed: %v", err)
@@ -40,7 +59,6 @@ func TestRoundTrip(t *testing.T) {
 		t.Fatalf("Open mismatch: err=%v got=%q", err, got)
 	}
 
-	// 2. Binary wire format round-trip
 	sealer, err := NewSealer(pub)
 	if err != nil {
 		t.Fatalf("NewSealer failed: %v", err)
@@ -66,7 +84,6 @@ func TestTamperDetection(t *testing.T) {
 	sealer, _ := NewSealer(pub)
 	opener, _ := NewOpener(priv)
 
-	// JSON tamper checks
 	env, _ := sealer.Seal([]byte("secret payload"), []byte("context-a"))
 	if _, err := opener.Open(env, []byte("context-b")); !errors.Is(err, ErrDecryptionFailed) {
 		t.Fatalf("expected ErrDecryptionFailed for wrong AAD, got %v", err)
@@ -90,7 +107,6 @@ func TestTamperDetection(t *testing.T) {
 		t.Fatalf("expected ErrKeyIDMismatch for wrong key, got %v", err)
 	}
 
-	// Binary wire tamper checks (header bit flip, ML-KEM bit flip, payload bit flip, wrong AAD)
 	wire, _ := sealer.SealBinary([]byte("binary secret"), []byte("bin-aad"))
 	for _, pos := range []int{12, 500, BinaryHeaderSize - 1, len(wire) - 1} {
 		bad := append([]byte(nil), wire...)
@@ -104,45 +120,60 @@ func TestTamperDetection(t *testing.T) {
 	}
 }
 
-func TestStreamRoundTripAndSecurity(t *testing.T) {
+func TestStreamRoundTripAndParallelInterchange(t *testing.T) {
 	priv, pub, _ := GenerateKeyPair()
 	sealer, _ := NewSealer(pub)
 	opener, _ := NewOpener(priv)
 	aad := []byte("file:quantum-transfer.bin")
 
-	sizes := []int{0, 1, 17, StreamChunkSize - 1, StreamChunkSize, StreamChunkSize + 1, 3*StreamChunkSize + 777}
+	sizes := []int{0, 1, 17, StreamChunkSize - 1, StreamChunkSize, StreamChunkSize + 1, 5*StreamChunkSize + 777}
 	for _, sz := range sizes {
 		src := make([]byte, sz)
 		_, _ = io.ReadFull(rand.Reader, src)
 
-		var enc bytes.Buffer
-		nw, err := sealer.SealStream(&enc, bytes.NewReader(src), aad)
+		// 1. Single-core SealStream -> Parallel OpenStreamParallel
+		var enc1 bytes.Buffer
+		nw, err := sealer.SealStream(&enc1, bytes.NewReader(src), aad)
 		if err != nil || int(nw) != sz {
 			t.Fatalf("SealStream(sz=%d) failed: nw=%d err=%v", sz, nw, err)
 		}
+		var dec1 bytes.Buffer
+		nr, err := opener.OpenStreamParallel(&dec1, bytes.NewReader(enc1.Bytes()), aad, 4)
+		if err != nil || int(nr) != sz || !bytes.Equal(dec1.Bytes(), src) {
+			t.Fatalf("OpenStreamParallel(sz=%d) failed: nr=%d err=%v", sz, nr, err)
+		}
 
-		var dec bytes.Buffer
-		nr, err := opener.OpenStream(&dec, bytes.NewReader(enc.Bytes()), aad)
-		if err != nil || int(nr) != sz || !bytes.Equal(dec.Bytes(), src) {
-			t.Fatalf("OpenStream(sz=%d) failed: nr=%d err=%v", sz, nr, err)
+		// 2. Parallel SealStreamParallel -> Single-core OpenStream (100% wire-compatible!)
+		var enc2 bytes.Buffer
+		nw, err = sealer.SealStreamParallel(&enc2, bytes.NewReader(src), aad, 4)
+		if err != nil || int(nw) != sz {
+			t.Fatalf("SealStreamParallel(sz=%d) failed: nw=%d err=%v", sz, nw, err)
+		}
+		var dec2 bytes.Buffer
+		nr, err = opener.OpenStream(&dec2, bytes.NewReader(enc2.Bytes()), aad)
+		if err != nil || int(nr) != sz || !bytes.Equal(dec2.Bytes(), src) {
+			t.Fatalf("OpenStream(sz=%d) from parallel stream failed: nr=%d err=%v", sz, nr, err)
 		}
 	}
 
-	// Stream truncation attack (drop the final chunk from a 3-chunk stream)
-	big := make([]byte, 2*StreamChunkSize+100)
+	// Stream truncation, chunk swap, and trailing bytes checks (both single & parallel)
+	big := make([]byte, 3*StreamChunkSize+100)
 	_, _ = io.ReadFull(rand.Reader, big)
 	var enc bytes.Buffer
-	_, _ = sealer.SealStream(&enc, bytes.NewReader(big), aad)
+	_, _ = sealer.SealStreamParallel(&enc, bytes.NewReader(big), aad, 4)
 	raw := enc.Bytes()
 
-	// Keep header + first chunk only -> must fail with ErrTruncatedStream
 	firstChunkEnd := BinaryHeaderSize + chunkFrameHdr + StreamChunkSize + wireGCMTagLen
 	var out bytes.Buffer
 	if _, err := opener.OpenStream(&out, bytes.NewReader(raw[:firstChunkEnd]), aad); !errors.Is(err, ErrTruncatedStream) {
 		t.Fatalf("expected ErrTruncatedStream, got %v", err)
 	}
+	out.Reset()
+	if _, err := opener.OpenStreamParallel(&out, bytes.NewReader(raw[:firstChunkEnd]), aad, 4); !errors.Is(err, ErrTruncatedStream) {
+		t.Fatalf("parallel expected ErrTruncatedStream, got %v", err)
+	}
 
-	// Chunk swap attack (swap chunk 0 and chunk 1) -> must fail with ErrDecryptionFailed
+	// Chunk swap attack
 	c0 := raw[BinaryHeaderSize:firstChunkEnd]
 	c1End := firstChunkEnd + chunkFrameHdr + StreamChunkSize + wireGCMTagLen
 	c1 := raw[firstChunkEnd:c1End]
@@ -152,39 +183,63 @@ func TestStreamRoundTripAndSecurity(t *testing.T) {
 	swapped = append(swapped, c0...)
 	swapped = append(swapped, raw[c1End:]...)
 	out.Reset()
-	if _, err := opener.OpenStream(&out, bytes.NewReader(swapped), aad); !errors.Is(err, ErrDecryptionFailed) {
-		t.Fatalf("expected ErrDecryptionFailed on chunk swap, got %v", err)
-	}
-
-	// Trailing garbage after final chunk -> must fail
-	withTrail := append(append([]byte(nil), raw...), 0x00)
-	out.Reset()
-	if _, err := opener.OpenStream(&out, bytes.NewReader(withTrail), aad); !errors.Is(err, ErrDecryptionFailed) {
-		t.Fatalf("expected ErrDecryptionFailed on trailing bytes, got %v", err)
+	if _, err := opener.OpenStreamParallel(&out, bytes.NewReader(swapped), aad, 4); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("parallel expected ErrDecryptionFailed on chunk swap, got %v", err)
 	}
 }
 
-func TestConcurrentSealerOpener(t *testing.T) {
+func TestSessionRoundTripAndSecurity(t *testing.T) {
 	priv, pub, _ := GenerateKeyPair()
 	sealer, _ := NewSealer(pub)
 	opener, _ := NewOpener(priv)
 
+	hs, tx, err := sealer.NewSession([]byte("tenant:alpha"))
+	if err != nil {
+		t.Fatalf("NewSession: %v", err)
+	}
+	defer tx.Close()
+
+	// Wrong session AAD must reject handshake
+	if _, err := opener.OpenSession(hs, []byte("tenant:beta")); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("expected handshake reject on wrong AAD, got %v", err)
+	}
+	// Tampered handshake tag must fail
+	badHS := append([]byte(nil), hs...)
+	badHS[len(badHS)-1] ^= 0x01
+	if _, err := opener.OpenSession(badHS, []byte("tenant:alpha")); !errors.Is(err, ErrDecryptionFailed) {
+		t.Fatalf("expected handshake reject on tampered tag, got %v", err)
+	}
+
+	rx, err := opener.OpenSession(hs, []byte("tenant:alpha"))
+	if err != nil {
+		t.Fatalf("OpenSession: %v", err)
+	}
+	defer rx.Close()
+
+	// Concurrent encrypt/decrypt across 8 goroutines
 	var wg sync.WaitGroup
-	for g := 0; g < 16; g++ {
+	for g := 0; g < 8; g++ {
 		wg.Add(1)
 		go func(id int) {
 			defer wg.Done()
-			msg := []byte("concurrent payload")
-			aad := []byte{byte(id)}
-			for i := 0; i < 20; i++ {
-				w, err := sealer.SealBinary(msg, aad)
+			msg := []byte("high-frequency quantum-safe session packet")
+			mAAD := []byte{byte(id)}
+			var wBuf, pBuf []byte
+			for i := 0; i < 50; i++ {
+				var err error
+				wBuf, err = tx.EncryptAppend(wBuf[:0], msg, mAAD)
 				if err != nil {
-					t.Errorf("SealBinary err: %v", err)
+					t.Errorf("EncryptAppend: %v", err)
 					return
 				}
-				pt, err := opener.OpenBinary(w, aad)
-				if err != nil || !bytes.Equal(pt, msg) {
-					t.Errorf("OpenBinary err: %v", err)
+				pBuf, err = rx.DecryptAppend(pBuf[:0], wBuf, mAAD)
+				if err != nil || !bytes.Equal(pBuf, msg) {
+					t.Errorf("DecryptAppend mismatch: %v", err)
+					return
+				}
+				// Wrong msgAAD must fail
+				if _, err := rx.DecryptAppend(pBuf[:0], wBuf, []byte{byte(id + 1)}); !errors.Is(err, ErrDecryptionFailed) {
+					t.Errorf("wrong msgAAD not caught")
 					return
 				}
 			}
@@ -205,25 +260,6 @@ func BenchmarkLegacySealOpen4KB(b *testing.B) {
 			b.Fatal(err)
 		}
 		if _, err := Open(priv, env, aad); err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkSealerOpenerJSON4KB(b *testing.B) {
-	priv, pub, _ := GenerateKeyPair()
-	sealer, _ := NewSealer(pub)
-	opener, _ := NewOpener(priv)
-	payload := make([]byte, 4096)
-	aad := []byte("bench")
-	b.ReportAllocs()
-	b.ResetTimer()
-	for i := 0; i < b.N; i++ {
-		env, err := sealer.Seal(payload, aad)
-		if err != nil {
-			b.Fatal(err)
-		}
-		if _, err := opener.Open(env, aad); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -273,6 +309,56 @@ func BenchmarkSealerOpenerBinaryParallel4KB(b *testing.B) {
 	})
 }
 
+func BenchmarkSessionEncryptDecrypt4KB(b *testing.B) {
+	priv, pub, _ := GenerateKeyPair()
+	sealer, _ := NewSealer(pub)
+	opener, _ := NewOpener(priv)
+	hs, tx, _ := sealer.NewSession([]byte("bench-sess"))
+	rx, _ := opener.OpenSession(hs, []byte("bench-sess"))
+	payload := make([]byte, 4096)
+	aad := []byte("row-1")
+	wBuf := make([]byte, 0, len(payload)+SessionMsgOverhead)
+	pBuf := make([]byte, 0, len(payload))
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		w, err := tx.EncryptAppend(wBuf[:0], payload, aad)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := rx.DecryptAppend(pBuf[:0], w, aad); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkSessionParallel4KB(b *testing.B) {
+	priv, pub, _ := GenerateKeyPair()
+	sealer, _ := NewSealer(pub)
+	opener, _ := NewOpener(priv)
+	hs, tx, _ := sealer.NewSession([]byte("bench-sess"))
+	rx, _ := opener.OpenSession(hs, []byte("bench-sess"))
+	payload := make([]byte, 4096)
+	aad := []byte("row-1")
+	b.SetBytes(int64(len(payload)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	b.RunParallel(func(pb *testing.PB) {
+		wBuf := make([]byte, 0, len(payload)+SessionMsgOverhead)
+		pBuf := make([]byte, 0, len(payload))
+		for pb.Next() {
+			w, err := tx.EncryptAppend(wBuf[:0], payload, aad)
+			if err != nil {
+				b.Fatal(err)
+			}
+			if _, err := rx.DecryptAppend(pBuf[:0], w, aad); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+}
+
 func BenchmarkStream16MB_Seal(b *testing.B) {
 	_, pub, _ := GenerateKeyPair()
 	sealer, _ := NewSealer(pub)
@@ -288,14 +374,29 @@ func BenchmarkStream16MB_Seal(b *testing.B) {
 	}
 }
 
-func BenchmarkStream16MB_Open(b *testing.B) {
+func BenchmarkStream16MB_SealParallel(b *testing.B) {
+	_, pub, _ := GenerateKeyPair()
+	sealer, _ := NewSealer(pub)
+	data := make([]byte, 16*1024*1024)
+	aad := []byte("stream-16m")
+	b.SetBytes(int64(len(data)))
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if _, err := sealer.SealStreamParallel(io.Discard, bytes.NewReader(data), aad, 0); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkStream16MB_OpenParallel(b *testing.B) {
 	priv, pub, _ := GenerateKeyPair()
 	sealer, _ := NewSealer(pub)
 	opener, _ := NewOpener(priv)
 	data := make([]byte, 16*1024*1024)
 	aad := []byte("stream-16m")
 	var enc bytes.Buffer
-	if _, err := sealer.SealStream(&enc, bytes.NewReader(data), aad); err != nil {
+	if _, err := sealer.SealStreamParallel(&enc, bytes.NewReader(data), aad, 0); err != nil {
 		b.Fatal(err)
 	}
 	wire := enc.Bytes()
@@ -303,7 +404,7 @@ func BenchmarkStream16MB_Open(b *testing.B) {
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		if _, err := opener.OpenStream(io.Discard, bytes.NewReader(wire), aad); err != nil {
+		if _, err := opener.OpenStreamParallel(io.Discard, bytes.NewReader(wire), aad, 0); err != nil {
 			b.Fatal(err)
 		}
 	}

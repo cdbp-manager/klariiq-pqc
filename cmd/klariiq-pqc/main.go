@@ -186,6 +186,7 @@ func main() {
 		inPath := fs.String("in", "-", "input file path (default stdin)")
 		outPath := fs.String("out", "-", "output binary .kpqc stream path (default stdout)")
 		aad := fs.String("aad", "", "optional associated authenticated data")
+		workers := fs.Int("workers", 0, "parallel encryption workers (0=auto, 1=single-core O(1) RAM)")
 		_ = fs.Parse(os.Args[2:])
 		if *pubPath == "" {
 			usage()
@@ -213,7 +214,7 @@ func main() {
 			os.Exit(1)
 		}
 		bw := bufio.NewWriterSize(wc, 256*1024)
-		if _, err := sealer.SealStream(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad)); err != nil {
+		if _, err := sealer.SealStreamParallel(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad), *workers); err != nil {
 			wc.Close()
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -230,6 +231,7 @@ func main() {
 		inPath := fs.String("in", "-", "input binary .kpqc stream path (default stdin)")
 		outPath := fs.String("out", "-", "output plaintext path (default stdout)")
 		aad := fs.String("aad", "", "optional associated authenticated data")
+		workers := fs.Int("workers", 0, "parallel decryption workers (0=auto, 1=single-core O(1) RAM)")
 		_ = fs.Parse(os.Args[2:])
 		if *privPath == "" {
 			usage()
@@ -257,7 +259,7 @@ func main() {
 			os.Exit(1)
 		}
 		bw := bufio.NewWriterSize(wc, 256*1024)
-		if _, err := opener.OpenStream(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad)); err != nil {
+		if _, err := opener.OpenStreamParallel(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad), *workers); err != nil {
 			wc.Close()
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
