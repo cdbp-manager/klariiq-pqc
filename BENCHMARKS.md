@@ -1,29 +1,46 @@
-# Performance Benchmarks (`klariiq-pqc v1.2.0`)
+# Performance Benchmarks (`klariiq-pqc v1.3.0`)
 
-![KLARiiQ Hybrid PQC v1.2.0 Performance Benchmarks](assets/benchmark.svg)
+![KLARiiQ Hybrid PQC Performance Benchmarks](assets/benchmark.svg)
 
-All benchmarks were executed using Go's standard benchmarking suite without `-race` (`go test -run='^$' -bench=. -benchmem -benchtime=1s ./...`) with full **X25519 + NIST FIPS 203 ML-KEM-1024 + HKDF-SHA256 + AES-256-GCM** security enabled.
+All benchmarks were executed using Go's standard benchmarking suite without `-race` (`go test -run='^$' -bench=. -benchmem -benchtime=1s ./...`) with full **X25519 + Post-Quantum KEM + HKDF-SHA256 + AES-256-GCM** security enabled and **zero external dependencies**.
 
 ## Test Environment
 
 - **CPU**: Apple M3 Max (14 cores, `darwin/arm64`, ARMv8 AES hardware acceleration)
-- **Go**: `go1.25.0` (standard library `crypto/mlkem`, `crypto/ecdh`, `crypto/aes`, `crypto/cipher`)
+- **Go**: `go1.25.0` (standard library `crypto/mlkem`, `crypto/ecdh`, `crypto/sha3`, `crypto/aes`, `crypto/cipher`)
 - **External Dependencies**: `0`
 
 ---
 
-## Summary Results (v1.0.0 → v1.2.0)
+## 1. Hybrid Envelope, Session & Stream Benchmarks (`v1.3.0`)
 
-| Workload | Latency / op | Throughput | Heap / op | Allocs / op | Improvement vs v1.0.0 |
+| Workload | Latency / op | Throughput | Heap / op | Allocs / op | Notes |
 | :--- | ---: | ---: | ---: | ---: | :--- |
-| `Legacy Seal + Open` (4 KiB, JSON, 1C) | 307.3 µs | ~3,254 ops/s | 64.9 KiB | 55 | Baseline |
-| `Sealer + Opener` (4 KiB, Binary, 1C) | 208.0 µs | ~4,809 ops/s | **9.1 KiB** | **21** | **1.48× faster · -86% heap · -62% allocs** |
-| `Sealer + Opener` (4 KiB, Binary, 14C) | **22.7 µs** | **~43,985 full KEM+AEAD/s** | 9.1 KiB | 21 | **13.5× faster** |
-| **`Session` Enc+Dec (4 KiB, 1C)** | **1.52 µs** | **~656,598 ops/s (2.69 GB/s)** | **672 B** | **4** | **202× faster · -99% heap** |
-| **`Session` Enc+Dec (4 KiB, 14C)** | **321 ns** | **~3,114,295 ops/s (12.76 GB/s)** | **672 B** | **4** | **957× faster** |
-| `SealStream` (16 MiB file, 1C) | 2.80 ms | **5.99 GB/s** (`5,993 MB/s`) | **7.8 KiB** | **16** | O(1) RAM (<10 KiB) |
-| **`SealStreamParallel` (16 MiB file, 14C)** | **0.90 ms** | **18.57 GB/s** (`18,571 MB/s`) | 91.9 KiB | 838 | **10 GB encrypted in ~0.54s** |
-| **`OpenStreamParallel` (16 MiB file, 14C)** | **0.89 ms** | **18.94 GB/s** (`18,942 MB/s`) | 85.8 KiB | 834 | **10 GB decrypted in ~0.53s** |
+| `Legacy Seal + Open` (4 KiB, JSON, 1C, ML-KEM-1024) | 307.3 µs | ~3,254 ops/s | 64.9 KiB | 55 | v1.0.0 baseline |
+| `Sealer + Opener` (4 KiB, Binary, 1C, ML-KEM-1024) | 210.7 µs | ~4,746 ops/s | **9.1 KiB** | **21** | NIST FIPS 203 Cat 5 |
+| **`Sealer + Opener` (4 KiB, Binary, 1C, KpqC NTRU+1152)** | **149.8 µs** | **~6,675 ops/s** | **9.2 KiB** | **21** | **40% faster than ML-KEM-1024** |
+| **`Sealer + Opener` (4 KiB, Binary, 14C, KpqC NTRU+1152)** | **17.8 µs** | **~56,284 ops/s** | **9.2 KiB** | **21** | Korean KpqC Cat 5 |
+| `Sealer + Opener` (4 KiB, Binary, 1C, KpqC SMAUG-T5) | 376.3 µs | ~2,657 ops/s | **8.7 KiB** | **21** | Korean KpqC v1.1.1 Cat 5 |
+| `Sealer + Opener` (4 KiB, Binary, 14C, KpqC SMAUG-T5) | 39.3 µs | ~25,426 ops/s | **8.7 KiB** | **21** | Korean KpqC v1.1.1 Cat 5 |
+| **`Session` Enc+Dec (4 KiB, 14C, Any Suite)** | **317.7 ns** | **~3,147,623 ops/s (12.89 GB/s)** | **672 B** | **4** | 24B per-msg overhead |
+| `SealStream` (16 MiB file, 1C, Any Suite) | 2.73 ms | **6.15 GB/s** (`6,153 MB/s`) | **7.9 KiB** | **16** | O(1) RAM (<10 KiB) |
+| **`SealStreamParallel` (16 MiB file, 14C, Any Suite)** | **0.92 ms** | **18.32 GB/s** (`18,321 MB/s`) | 93.2 KiB | 838 | 10 GB in ~0.55s |
+| **`OpenStreamParallel` (16 MiB file, 14C, Any Suite)** | **0.88 ms** | **18.97 GB/s** (`18,967 MB/s`) | 86.8 KiB | 833 | 10 GB in ~0.53s |
+
+---
+
+## 2. Pure-Go KpqC Primitive Benchmarks (Category 5, Zero Dependencies)
+
+| Primitive | Operation | Latency / op | Heap / op | Allocs / op | Official KAT Verification |
+| :--- | :--- | ---: | ---: | ---: | :--- |
+| **`kpqc/ntruplus` (NTRU+1152)** | `KeyGen` | **60.8 µs** | 13.2 KiB | 5 | 100/100 official KATs PASS |
+| **`kpqc/ntruplus` (NTRU+1152)** | `Encaps` | **22.3 µs** | 1.9 KiB | 3 | 100/100 official KATs PASS |
+| **`kpqc/ntruplus` (NTRU+1152)** | `Decaps` | **32.2 µs** | **32 B** | **1** | 100/100 official KATs PASS |
+| **`kpqc/smaugt` (SMAUG-T5)** | `KeyGen` | **120.1 µs** | 16.2 KiB | 6 | 100/100 official KATs PASS |
+| **`kpqc/smaugt` (SMAUG-T5)** | `Encaps` | **130.6 µs** | 1.4 KiB | 3 | 100/100 official KATs PASS |
+| **`kpqc/smaugt` (SMAUG-T5)** | `Decaps` | **152.0 µs** | **32 B** | **1** | 100/100 official KATs PASS |
+
+*(All 6 parameter sets — `NTRU+768`, `NTRU+864`, `NTRU+1152`, `SMAUG-T1`, `SMAUG-T3`, `SMAUG-T5` — passed 100/100 official NIST-format KAT vectors each = **600/600 bit-for-bit verified**.)*
 
 ---
 
@@ -34,25 +51,27 @@ goos: darwin
 goarch: arm64
 pkg: github.com/cdbp-manager/klariiq-pqc
 cpu: Apple M3 Max
-BenchmarkLegacySealOpen4KB-14                    3902     307270 ns/op                   64929 B/op     55 allocs/op
-BenchmarkSealerOpenerBinary4KB-14                5712     207952 ns/op                    9120 B/op     21 allocs/op
-BenchmarkSealerOpenerBinaryParallel4KB-14       53781      22735 ns/op                    9123 B/op     21 allocs/op
-BenchmarkSessionEncryptDecrypt4KB-14           778914       1523 ns/op    2689.74 MB/s     672 B/op      4 allocs/op
-BenchmarkSessionParallel4KB-14                3768850      321.1 ns/op   12755.86 MB/s     672 B/op      4 allocs/op
-BenchmarkStream16MB_Seal-14                       424    2799458 ns/op    5993.02 MB/s    7794 B/op     16 allocs/op
-BenchmarkStream16MB_SealParallel-14              1309     903431 ns/op   18570.56 MB/s   91858 B/op    838 allocs/op
-BenchmarkStream16MB_OpenParallel-14              1339     885699 ns/op   18942.34 MB/s   85783 B/op    834 allocs/op
-PASS
+BenchmarkSessionParallel4KB-14                      3990063       317.7 ns/op   12893.11 MB/s     672 B/op     4 allocs/op
+BenchmarkStream16MB_Seal-14                             436   2726731 ns/op      6152.87 MB/s    8040 B/op    16 allocs/op
+BenchmarkStream16MB_SealParallel-14                    1275    915720 ns/op     18321.35 MB/s   95405 B/op   838 allocs/op
+BenchmarkStream16MB_OpenParallel-14                    1347    884558 ns/op     18966.78 MB/s   88923 B/op   833 allocs/op
+BenchmarkSuitesBinary4KB/ML-KEM-1024/1Core-14          5778    210711 ns/op                      9121 B/op    21 allocs/op
+BenchmarkSuitesBinary4KB/ML-KEM-1024/Parallel-14      47434     31508 ns/op                      9123 B/op    21 allocs/op
+BenchmarkSuitesBinary4KB/NTRU+1152/1Core-14            7850    149819 ns/op                      9201 B/op    21 allocs/op
+BenchmarkSuitesBinary4KB/NTRU+1152/Parallel-14        64726     17767 ns/op                      9202 B/op    21 allocs/op
+BenchmarkSuitesBinary4KB/SMAUG-T5/1Core-14             3120    376309 ns/op                      8707 B/op    21 allocs/op
+BenchmarkSuitesBinary4KB/SMAUG-T5/Parallel-14         31131     39330 ns/op                      8708 B/op    21 allocs/op
+
+pkg: github.com/cdbp-manager/klariiq-pqc/kpqc/ntruplus
+BenchmarkNTRUPlus1152/KeyGen-14                       19572     60780 ns/op                     13472 B/op     5 allocs/op
+BenchmarkNTRUPlus1152/Encaps-14                       53136     22310 ns/op                      1968 B/op     3 allocs/op
+BenchmarkNTRUPlus1152/Decaps-14                       37083     32241 ns/op                        32 B/op     1 allocs/op
+
+pkg: github.com/cdbp-manager/klariiq-pqc/kpqc/smaugt
+BenchmarkSMAUGT5/KeyGen-14                            10051    120094 ns/op                     16576 B/op     6 allocs/op
+BenchmarkSMAUGT5/Encaps-14                             9121    130644 ns/op                      1472 B/op     3 allocs/op
+BenchmarkSMAUGT5/Decaps-14                             7868    151954 ns/op                        32 B/op     1 allocs/op
 ```
-
----
-
-## Optimization Breakdown (`v1.2.0`)
-
-1. **Zero-Allocation Stack HKDF-SHA256 & Stack AAD**: Replaced `hmac.New` / heap `fullAAD` with RFC 2104 stack-only HMAC-SHA256 (verified bit-for-bit against Go stdlib `crypto/hmac`) and stack AAD buffers — slashing per-envelope allocations from **55 → 21 allocs** and **64.9 KiB → 9.1 KiB (-86%)**.
-2. **Multi-Core Pipelined Streaming (`SealStreamParallel` / `OpenStreamParallel`)**: Encrypts/decrypts independent 64 KiB AEAD frames concurrently across CPU cores while emitting frames strictly in sequence `0, 1, 2, ...`, reaching **18.57–18.94 GB/s** with **100% wire compatibility** with single-core `SealStream`/`OpenStream`.
-3. **Hybrid PQC `Session` API (TLS 1.3 / WireGuard Record Model)**: Amortizes one authenticated `X25519 + ML-KEM-1024` handshake across up to `2^32` messages using monotonic atomic counter-XOR nonces (zero CSPRNG syscalls per message, 24-byte overhead), achieving **3.11M ops/sec (`12.76 GB/s`, `321 ns/op`)**.
-4. **Strict Cryptographic Guarantees Preserved**: Full NIST Category 5 ML-KEM-1024 + X25519 + AES-256-GCM, `clear()` memory zeroization, and complete `-race` concurrency verification.
 
 ## Reproducing Locally
 

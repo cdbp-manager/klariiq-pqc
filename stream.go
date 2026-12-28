@@ -63,16 +63,10 @@ func (s *Sealer) SealStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 		return 0, err
 	}
 
-	var header [BinaryHeaderSize]byte
-	copy(header[0:4], wireMagic)
-	header[4] = EnvelopeVersion
-	header[5] = wireModeStream
-	copy(header[6:12], s.keyIDRaw[:])
-	copy(header[12:44], xEPK)
-	copy(header[44:1612], mlCT)
-	copy(header[1612:BinaryHeaderSize], baseNonce[:])
+	var hdrBuf [maxWireHeaderSize]byte
+	header := appendWireHeader(hdrBuf[:0], wireModeStream, s.spec, s.keyIDRaw, xEPK, mlCT, baseNonce[:])
 
-	if _, err := w.Write(header[:]); err != nil {
+	if _, err := w.Write(header); err != nil {
 		return 0, err
 	}
 
@@ -84,12 +78,12 @@ func (s *Sealer) SealStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 	defer wireBufPool.Put(wBufPtr)
 	wireBuf := *wBufPtr
 
-	var aadStack [BinaryHeaderSize + 256 + 9]byte
+	var aadStack [maxWireHeaderSize + 256 + 9]byte
 	var chunkAAD []byte
 	if len(aad) <= 256 {
 		chunkAAD = aadStack[:0]
 	} else {
-		chunkAAD = make([]byte, 0, BinaryHeaderSize+len(aad)+9)
+		chunkAAD = make([]byte, 0, len(header)+len(aad)+9)
 	}
 	var nonce [wireNonceLen]byte
 	var chunkIdx uint64
@@ -110,7 +104,7 @@ func (s *Sealer) SealStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 		binary.BigEndian.PutUint32(wireBuf[0:4], uint32(n))
 		wireBuf[4] = isFinal
 		deriveChunkNonce(&nonce, baseNonce[:], chunkIdx)
-		chunkAAD = buildChunkAAD(chunkAAD, header[:], aad, chunkIdx, isFinal)
+		chunkAAD = buildChunkAAD(chunkAAD, header, aad, chunkIdx, isFinal)
 
 		sealed := gcm.Seal(wireBuf[:chunkFrameHdr], nonce[:], plainBuf[:n], chunkAAD)
 		if _, err := w.Write(sealed); err != nil {
@@ -128,24 +122,15 @@ func (s *Sealer) SealStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 
 // OpenStream decrypts a Hybrid PQC stream produced by SealStream or SealStreamParallel in O(1) memory.
 func (o *Opener) OpenStream(w io.Writer, r io.Reader, aad []byte) (int64, error) {
-	var header [BinaryHeaderSize]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return 0, ErrDecryptionFailed
+	var hdrBuf [maxWireHeaderSize]byte
+	header, xEPK, kemCT, baseNonce, err := readWireHeader(r, &hdrBuf, wireModeStream, o.spec, o.keyIDRaw)
+	if err != nil {
+		return 0, err
 	}
-	if string(header[0:4]) != wireMagic || header[4] != EnvelopeVersion || header[5] != wireModeStream {
-		return 0, ErrUnsupportedAlg
-	}
-	if string(header[6:12]) != string(o.keyIDRaw[:]) {
-		return 0, ErrKeyIDMismatch
-	}
-
-	xEPK := header[12:44]
-	mlCT := header[44:1612]
-	baseNonce := header[1612:BinaryHeaderSize]
 
 	var key [32]byte
 	defer clear(key[:])
-	if err := o.decapsulate(&key, xEPK, mlCT); err != nil {
+	if err := o.decapsulate(&key, xEPK, kemCT); err != nil {
 		return 0, err
 	}
 	blk, err := aes.NewCipher(key[:])
@@ -165,12 +150,12 @@ func (o *Opener) OpenStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 	defer wireBufPool.Put(wBufPtr)
 	wireBuf := *wBufPtr
 
-	var aadStack [BinaryHeaderSize + 256 + 9]byte
+	var aadStack [maxWireHeaderSize + 256 + 9]byte
 	var chunkAAD []byte
 	if len(aad) <= 256 {
 		chunkAAD = aadStack[:0]
 	} else {
-		chunkAAD = make([]byte, 0, BinaryHeaderSize+len(aad)+9)
+		chunkAAD = make([]byte, 0, len(header)+len(aad)+9)
 	}
 	var nonce [wireNonceLen]byte
 	var chunkIdx uint64
@@ -196,7 +181,7 @@ func (o *Opener) OpenStream(w io.Writer, r io.Reader, aad []byte) (int64, error)
 		}
 
 		deriveChunkNonce(&nonce, baseNonce, chunkIdx)
-		chunkAAD = buildChunkAAD(chunkAAD, header[:], aad, chunkIdx, isFinal)
+		chunkAAD = buildChunkAAD(chunkAAD, header, aad, chunkIdx, isFinal)
 
 		pt, err := gcm.Open(plainBuf[:0], nonce[:], ctSlice, chunkAAD)
 		if err != nil {
@@ -270,16 +255,10 @@ func (s *Sealer) SealStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 		return 0, err
 	}
 
-	var header [BinaryHeaderSize]byte
-	copy(header[0:4], wireMagic)
-	header[4] = EnvelopeVersion
-	header[5] = wireModeStream
-	copy(header[6:12], s.keyIDRaw[:])
-	copy(header[12:44], xEPK)
-	copy(header[44:1612], mlCT)
-	copy(header[1612:BinaryHeaderSize], baseNonce[:])
+	var hdrBuf [maxWireHeaderSize]byte
+	header := appendWireHeader(hdrBuf[:0], wireModeStream, s.spec, s.keyIDRaw, xEPK, mlCT, baseNonce[:])
 
-	if _, err := w.Write(header[:]); err != nil {
+	if _, err := w.Write(header); err != nil {
 		return 0, err
 	}
 
@@ -293,12 +272,12 @@ func (s *Sealer) SealStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var aadStack [BinaryHeaderSize + 256 + 9]byte
+			var aadStack [maxWireHeaderSize + 256 + 9]byte
 			var chunkAAD []byte
 			if len(aad) <= 256 {
 				chunkAAD = aadStack[:0]
 			} else {
-				chunkAAD = make([]byte, 0, BinaryHeaderSize+len(aad)+9)
+				chunkAAD = make([]byte, 0, len(header)+len(aad)+9)
 			}
 			var nonce [wireNonceLen]byte
 			for j := range jobCh {
@@ -310,7 +289,7 @@ func (s *Sealer) SealStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 				binary.BigEndian.PutUint32(wireBuf[0:4], uint32(j.plainLen))
 				wireBuf[4] = j.isFinal
 				deriveChunkNonce(&nonce, baseNonce[:], j.chunkIdx)
-				chunkAAD = buildChunkAAD(chunkAAD, header[:], aad, j.chunkIdx, j.isFinal)
+				chunkAAD = buildChunkAAD(chunkAAD, header, aad, j.chunkIdx, j.isFinal)
 				gcm.Seal(wireBuf[:chunkFrameHdr], nonce[:], (*j.plainBP)[:j.plainLen], chunkAAD)
 				j.done <- nil
 			}
@@ -399,24 +378,15 @@ func (o *Opener) OpenStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 		return o.OpenStream(w, r, aad)
 	}
 
-	var header [BinaryHeaderSize]byte
-	if _, err := io.ReadFull(r, header[:]); err != nil {
-		return 0, ErrDecryptionFailed
+	var hdrBuf [maxWireHeaderSize]byte
+	header, xEPK, kemCT, baseNonce, err := readWireHeader(r, &hdrBuf, wireModeStream, o.spec, o.keyIDRaw)
+	if err != nil {
+		return 0, err
 	}
-	if string(header[0:4]) != wireMagic || header[4] != EnvelopeVersion || header[5] != wireModeStream {
-		return 0, ErrUnsupportedAlg
-	}
-	if string(header[6:12]) != string(o.keyIDRaw[:]) {
-		return 0, ErrKeyIDMismatch
-	}
-
-	xEPK := header[12:44]
-	mlCT := header[44:1612]
-	baseNonce := header[1612:BinaryHeaderSize]
 
 	var key [32]byte
 	defer clear(key[:])
-	if err := o.decapsulate(&key, xEPK, mlCT); err != nil {
+	if err := o.decapsulate(&key, xEPK, kemCT); err != nil {
 		return 0, err
 	}
 	blk, err := aes.NewCipher(key[:])
@@ -437,12 +407,12 @@ func (o *Opener) OpenStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			var aadStack [BinaryHeaderSize + 256 + 9]byte
+			var aadStack [maxWireHeaderSize + 256 + 9]byte
 			var chunkAAD []byte
 			if len(aad) <= 256 {
 				chunkAAD = aadStack[:0]
 			} else {
-				chunkAAD = make([]byte, 0, BinaryHeaderSize+len(aad)+9)
+				chunkAAD = make([]byte, 0, len(header)+len(aad)+9)
 			}
 			var nonce [wireNonceLen]byte
 			for j := range jobCh {
@@ -453,7 +423,7 @@ func (o *Opener) OpenStreamParallel(w io.Writer, r io.Reader, aad []byte, worker
 				ctLen := j.plainLen + wireGCMTagLen
 				ctSlice := (*j.wireBP)[chunkFrameHdr : chunkFrameHdr+ctLen]
 				deriveChunkNonce(&nonce, baseNonce, j.chunkIdx)
-				chunkAAD = buildChunkAAD(chunkAAD, header[:], aad, j.chunkIdx, j.isFinal)
+				chunkAAD = buildChunkAAD(chunkAAD, header, aad, j.chunkIdx, j.isFinal)
 				if _, err := gcm.Open((*j.plainBP)[:0], nonce[:], ctSlice, chunkAAD); err != nil {
 					aborted.Store(true)
 					j.done <- ErrDecryptionFailed
