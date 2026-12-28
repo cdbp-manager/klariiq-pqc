@@ -56,13 +56,8 @@ func (s *Sealer) NewSession(sessionAAD []byte) (handshake []byte, sess *Session,
 		return nil, nil, err
 	}
 
-	handshake = make([]byte, 0, SessionHandshakeSize)
-	handshake = append(handshake, wireMagic...)
-	handshake = append(handshake, EnvelopeVersion, wireModeSession)
-	handshake = append(handshake, s.keyIDRaw[:]...)
-	handshake = append(handshake, xEPK...)
-	handshake = append(handshake, mlCT...)
-	handshake = append(handshake, baseNonce[:]...)
+	handshake = make([]byte, 0, s.HeaderSize()+wireGCMTagLen)
+	handshake = appendWireHeader(handshake, wireModeSession, s.spec, s.keyIDRaw, xEPK, mlCT, baseNonce[:])
 
 	// Authenticate the handshake header + sessionAAD with nonce = baseNonce (seq 0 reserved for handshake).
 	aadHash := sha256.Sum256(append(append([]byte(nil), handshake...), sessionAAD...))
@@ -80,23 +75,18 @@ func (s *Sealer) NewSession(sessionAAD []byte) (handshake []byte, sess *Session,
 
 // OpenSession authenticates handshake under o and returns the matching Session for decryption.
 func (o *Opener) OpenSession(handshake, sessionAAD []byte) (*Session, error) {
-	if len(handshake) != SessionHandshakeSize {
+	hdrLen, xEPK, kemCT, baseNonce, err := parseWireHeader(handshake, wireModeSession, o.spec, o.keyIDRaw)
+	if err != nil {
+		return nil, err
+	}
+	if len(handshake) != hdrLen+wireGCMTagLen {
 		return nil, ErrDecryptionFailed
 	}
-	if string(handshake[:4]) != wireMagic || handshake[4] != EnvelopeVersion || handshake[5] != wireModeSession {
-		return nil, ErrUnsupportedAlg
-	}
-	if string(handshake[6:12]) != string(o.keyIDRaw[:]) {
-		return nil, ErrKeyIDMismatch
-	}
-	xEPK := handshake[12:44]
-	mlCT := handshake[44:1612]
-	baseNonce := handshake[1612:BinaryHeaderSize]
-	tag := handshake[BinaryHeaderSize:SessionHandshakeSize]
+	tag := handshake[hdrLen : hdrLen+wireGCMTagLen]
 
 	var key [32]byte
 	defer clear(key[:])
-	if err := o.decapsulate(&key, xEPK, mlCT); err != nil {
+	if err := o.decapsulate(&key, xEPK, kemCT); err != nil {
 		return nil, err
 	}
 	blk, err := aes.NewCipher(key[:])
@@ -108,7 +98,7 @@ func (o *Opener) OpenSession(handshake, sessionAAD []byte) (*Session, error) {
 		return nil, err
 	}
 
-	aadHash := sha256.Sum256(append(append([]byte(nil), handshake[:BinaryHeaderSize]...), sessionAAD...))
+	aadHash := sha256.Sum256(append(append([]byte(nil), handshake[:hdrLen]...), sessionAAD...))
 	if _, err := gcm.Open(nil, baseNonce, tag, aadHash[:]); err != nil {
 		return nil, ErrDecryptionFailed
 	}

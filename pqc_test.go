@@ -409,3 +409,189 @@ func BenchmarkStream16MB_OpenParallel(b *testing.B) {
 		}
 	}
 }
+
+func TestCryptoAgilityAllSuites(t *testing.T) {
+	payload := bytes.Repeat([]byte("KLARiiQ Hybrid PQC Korean KpqC + NIST FIPS 203! "), 4096) // ~192 KiB
+	aad := []byte("defense-airgap-transfer-v2")
+
+	for _, suite := range SupportedSuites() {
+		t.Run(string(suite), func(t *testing.T) {
+			priv, pub, err := GenerateKeyPairWithSuite(suite)
+			if err != nil {
+				t.Fatalf("GenerateKeyPairWithSuite(%s): %v", suite, err)
+			}
+			gotSuite, err := pub.Suite()
+			if err != nil || gotSuite != suite {
+				t.Fatalf("pub.Suite() = %q, %v; want %q", gotSuite, err, suite)
+			}
+			derivedPub, err := priv.Public()
+			if err != nil || derivedPub.KeyID != pub.KeyID {
+				t.Fatalf("priv.Public() mismatch: %v", err)
+			}
+
+			sealer, err := NewSealer(pub)
+			if err != nil {
+				t.Fatalf("NewSealer: %v", err)
+			}
+			opener, err := NewOpener(priv)
+			if err != nil {
+				t.Fatalf("NewOpener: %v", err)
+			}
+			if sealer.Suite() != suite || opener.Suite() != suite {
+				t.Fatalf("suite mismatch")
+			}
+
+			// 1. JSON Envelope round-trip
+			env, err := sealer.Seal(payload[:1024], aad)
+			if err != nil {
+				t.Fatalf("Seal: %v", err)
+			}
+			pt, err := opener.Open(env, aad)
+			if err != nil || !bytes.Equal(pt, payload[:1024]) {
+				t.Fatalf("Open JSON failed: %v", err)
+			}
+
+			// 2. Binary Wire round-trip + tamper check
+			wire, err := sealer.SealBinary(payload[:4096], aad)
+			if err != nil {
+				t.Fatalf("SealBinary: %v", err)
+			}
+			ptBin, err := opener.OpenBinary(wire, aad)
+			if err != nil || !bytes.Equal(ptBin, payload[:4096]) {
+				t.Fatalf("OpenBinary failed: %v", err)
+			}
+			tampered := append([]byte(nil), wire...)
+			tampered[len(tampered)-1] ^= 0x80
+			if _, err := opener.OpenBinary(tampered, aad); err == nil {
+				t.Fatalf("tampered binary envelope unexpectedly opened")
+			}
+
+			// 3. Stream & Parallel Stream cross-compatibility
+			var encStream bytes.Buffer
+			if _, err := sealer.SealStreamParallel(&encStream, bytes.NewReader(payload), aad, 4); err != nil {
+				t.Fatalf("SealStreamParallel: %v", err)
+			}
+			var decStream bytes.Buffer
+			if _, err := opener.OpenStream(&decStream, bytes.NewReader(encStream.Bytes()), aad); err != nil {
+				t.Fatalf("OpenStream: %v", err)
+			}
+			if !bytes.Equal(decStream.Bytes(), payload) {
+				t.Fatalf("stream payload mismatch")
+			}
+			var decPar bytes.Buffer
+			if _, err := opener.OpenStreamParallel(&decPar, bytes.NewReader(encStream.Bytes()), aad, 4); err != nil {
+				t.Fatalf("OpenStreamParallel: %v", err)
+			}
+			if !bytes.Equal(decPar.Bytes(), payload) {
+				t.Fatalf("parallel stream payload mismatch")
+			}
+
+			// 4. Session round-trip
+			hs, tx, err := sealer.NewSession(aad)
+			if err != nil {
+				t.Fatalf("NewSession: %v", err)
+			}
+			rx, err := opener.OpenSession(hs, aad)
+			if err != nil {
+				t.Fatalf("OpenSession: %v", err)
+			}
+			msgWire, err := tx.EncryptAppend(nil, []byte("classified-packet"), []byte("seq-meta"))
+			if err != nil {
+				t.Fatalf("EncryptAppend: %v", err)
+			}
+			msgOut, err := rx.DecryptAppend(nil, msgWire, []byte("seq-meta"))
+			if err != nil || string(msgOut) != "classified-packet" {
+				t.Fatalf("DecryptAppend failed: %v", err)
+			}
+			tx.Close()
+			rx.Close()
+		})
+	}
+}
+
+func TestCrossSuiteRejection(t *testing.T) {
+	privML, _, _ := GenerateKeyPairWithSuite(SuiteMLKEM1024)
+	_, pubSM, _ := GenerateKeyPairWithSuite(SuiteSMAUGT5)
+	_, pubNT, _ := GenerateKeyPairWithSuite(SuiteNTRUPlus1152)
+
+	opML, _ := NewOpener(privML)
+	seSM, _ := NewSealer(pubSM)
+	seNT, _ := NewSealer(pubNT)
+
+	wireSM, _ := seSM.SealBinary([]byte("hello"), nil)
+	if _, err := opML.OpenBinary(wireSM, nil); err == nil {
+		t.Fatalf("ML-KEM opener accepted SMAUG-T5 envelope")
+	}
+	wireNT, _ := seNT.SealBinary([]byte("hello"), nil)
+	if _, err := opML.OpenBinary(wireNT, nil); err == nil {
+		t.Fatalf("ML-KEM opener accepted NTRU+1152 envelope")
+	}
+}
+
+func TestParseSuiteAliases(t *testing.T) {
+	cases := map[string]KEMSuite{
+		"":             SuiteMLKEM1024,
+		"ml-kem-1024":  SuiteMLKEM1024,
+		"mlkem1024":    SuiteMLKEM1024,
+		"smaug-t1":     SuiteSMAUGT1,
+		"smaugt3":      SuiteSMAUGT3,
+		"smaug-t5":     SuiteSMAUGT5,
+		"smaug-t":      SuiteSMAUGT5,
+		"ntru+768":     SuiteNTRUPlus768,
+		"ntruplus864":  SuiteNTRUPlus864,
+		"ntru+1152":    SuiteNTRUPlus1152,
+		"ntruplus1152": SuiteNTRUPlus1152,
+	}
+	for in, want := range cases {
+		got, err := ParseSuite(in)
+		if err != nil || got != want {
+			t.Fatalf("ParseSuite(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	if _, err := ParseSuite("unknown-kem"); err == nil {
+		t.Fatalf("expected error for unknown suite")
+	}
+}
+
+func BenchmarkSuitesBinary4KB(b *testing.B) {
+	payload := make([]byte, 4096)
+	aad := []byte("bench-suite")
+	for _, suite := range []KEMSuite{SuiteMLKEM1024, SuiteNTRUPlus1152, SuiteSMAUGT5} {
+		priv, pub, err := GenerateKeyPairWithSuite(suite)
+		if err != nil {
+			b.Fatal(err)
+		}
+		sealer, _ := NewSealer(pub)
+		opener, _ := NewOpener(priv)
+		b.Run(string(suite)+"/1Core", func(b *testing.B) {
+			b.ReportAllocs()
+			wBuf := make([]byte, 0, sealer.HeaderSize()+len(payload)+wireGCMTagLen)
+			pBuf := make([]byte, 0, len(payload))
+			for i := 0; i < b.N; i++ {
+				w, err := sealer.SealBinaryAppend(wBuf[:0], payload, aad)
+				if err != nil {
+					b.Fatal(err)
+				}
+				if _, err := opener.OpenBinaryAppend(pBuf[:0], w, aad); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+		b.Run(string(suite)+"/Parallel", func(b *testing.B) {
+			b.ReportAllocs()
+			b.RunParallel(func(pb *testing.PB) {
+				wBuf := make([]byte, 0, sealer.HeaderSize()+len(payload)+wireGCMTagLen)
+				pBuf := make([]byte, 0, len(payload))
+				for pb.Next() {
+					w, err := sealer.SealBinaryAppend(wBuf[:0], payload, aad)
+					if err != nil {
+						b.Fatal(err)
+					}
+					if _, err := opener.OpenBinaryAppend(pBuf[:0], w, aad); err != nil {
+						b.Fatal(err)
+					}
+				}
+			})
+		})
+	}
+}
