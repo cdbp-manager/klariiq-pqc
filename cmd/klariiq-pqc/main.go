@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -11,28 +12,51 @@ import (
 )
 
 func usage() {
-	fmt.Fprintf(os.Stderr, `klariiq-pqc — Hybrid Post-Quantum Envelope Encryption CLI (X25519 + ML-KEM-1024 + AES-256-GCM)
+	fmt.Fprintf(os.Stderr, `klariiq-pqc — High-Performance Hybrid PQC Envelope CLI (X25519 + ML-KEM-1024 + AES-256-GCM)
 
 Usage:
-  klariiq-pqc keygen -priv <priv.json> -pub <pub.json>
-  klariiq-pqc seal   -pub  <pub.json>  [-in <file>] [-out <env.json>] [-aad <str>]
-  klariiq-pqc open   -priv <priv.json> [-in <env.json>] [-out <file>] [-aad <str>]
+  klariiq-pqc keygen      -priv <priv.json> -pub <pub.json>
+  klariiq-pqc seal        -pub  <pub.json>  [-in <file>] [-out <env.json>] [-aad <str>]
+  klariiq-pqc open        -priv <priv.json> [-in <env.json>] [-out <file>] [-aad <str>]
+  klariiq-pqc seal-stream -pub  <pub.json>  [-in <file>] [-out <file.kpqc>] [-aad <str>]
+  klariiq-pqc open-stream -priv <priv.json> [-in <file.kpqc>] [-out <file>] [-aad <str>]
 `)
 }
 
-func readInput(path string) ([]byte, error) {
+func openInput(path string) (io.ReadCloser, error) {
 	if path == "" || path == "-" {
-		return io.ReadAll(os.Stdin)
+		return io.NopCloser(os.Stdin), nil
 	}
-	return os.ReadFile(path)
+	return os.Open(path)
 }
 
-func writeOutput(path string, data []byte, perm os.FileMode) error {
+func openOutput(path string, perm os.FileMode) (io.WriteCloser, error) {
 	if path == "" || path == "-" {
-		_, err := os.Stdout.Write(data)
-		return err
+		return nopWriteCloser{os.Stdout}, nil
 	}
-	return os.WriteFile(path, data, perm)
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, perm)
+}
+
+type nopWriteCloser struct{ io.Writer }
+
+func (nopWriteCloser) Close() error { return nil }
+
+func loadPub(path string) (*pqc.PublicKey, error) {
+	pb, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var pub pqc.PublicKey
+	return &pub, json.Unmarshal(pb, &pub)
+}
+
+func loadPriv(path string) (*pqc.PrivateKey, error) {
+	pb, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var priv pqc.PrivateKey
+	return &priv, json.Unmarshal(pb, &priv)
 }
 
 func main() {
@@ -75,28 +99,36 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		pb, err := os.ReadFile(*pubPath)
+		pub, err := loadPub(*pubPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		var pub pqc.PublicKey
-		if err := json.Unmarshal(pb, &pub); err != nil {
-			fmt.Fprintln(os.Stderr, err)
-			os.Exit(1)
-		}
-		pt, err := readInput(*inPath)
+		rc, err := openInput(*inPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		env, err := pqc.Seal(&pub, pt, []byte(*aad))
+		pt, err := io.ReadAll(rc)
+		rc.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		env, err := pqc.Seal(pub, pt, []byte(*aad))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
 		raw, _ := pqc.MarshalJSONIndent(env)
-		if err := writeOutput(*outPath, append(raw, '\n'), 0644); err != nil {
+		wc, err := openOutput(*outPath, 0644)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		_, err = wc.Write(append(raw, '\n'))
+		wc.Close()
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
@@ -111,17 +143,18 @@ func main() {
 			usage()
 			os.Exit(2)
 		}
-		pb, err := os.ReadFile(*privPath)
+		priv, err := loadPriv(*privPath)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		var priv pqc.PrivateKey
-		if err := json.Unmarshal(pb, &priv); err != nil {
+		rc, err := openInput(*inPath)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		raw, err := readInput(*inPath)
+		raw, err := io.ReadAll(rc)
+		rc.Close()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
@@ -131,15 +164,110 @@ func main() {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		pt, err := pqc.Open(&priv, &env, []byte(*aad))
+		pt, err := pqc.Open(priv, &env, []byte(*aad))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
-		if err := writeOutput(*outPath, pt, 0600); err != nil {
+		wc, err := openOutput(*outPath, 0600)
+		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}
+		_, err = wc.Write(pt)
+		wc.Close()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+
+	case "seal-stream":
+		pubPath := fs.String("pub", "", "public key JSON path")
+		inPath := fs.String("in", "-", "input file path (default stdin)")
+		outPath := fs.String("out", "-", "output binary .kpqc stream path (default stdout)")
+		aad := fs.String("aad", "", "optional associated authenticated data")
+		_ = fs.Parse(os.Args[2:])
+		if *pubPath == "" {
+			usage()
+			os.Exit(2)
+		}
+		pub, err := loadPub(*pubPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		sealer, err := pqc.NewSealer(pub)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		rc, err := openInput(*inPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer rc.Close()
+		wc, err := openOutput(*outPath, 0644)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		bw := bufio.NewWriterSize(wc, 256*1024)
+		if _, err := sealer.SealStream(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad)); err != nil {
+			wc.Close()
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := bw.Flush(); err != nil {
+			wc.Close()
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		wc.Close()
+
+	case "open-stream":
+		privPath := fs.String("priv", "", "private key JSON path")
+		inPath := fs.String("in", "-", "input binary .kpqc stream path (default stdin)")
+		outPath := fs.String("out", "-", "output plaintext path (default stdout)")
+		aad := fs.String("aad", "", "optional associated authenticated data")
+		_ = fs.Parse(os.Args[2:])
+		if *privPath == "" {
+			usage()
+			os.Exit(2)
+		}
+		priv, err := loadPriv(*privPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		opener, err := pqc.NewOpener(priv)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		rc, err := openInput(*inPath)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		defer rc.Close()
+		wc, err := openOutput(*outPath, 0600)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		bw := bufio.NewWriterSize(wc, 256*1024)
+		if _, err := opener.OpenStream(bw, bufio.NewReaderSize(rc, 256*1024), []byte(*aad)); err != nil {
+			wc.Close()
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := bw.Flush(); err != nil {
+			wc.Close()
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		wc.Close()
 
 	default:
 		usage()
