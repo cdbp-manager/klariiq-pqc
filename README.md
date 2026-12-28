@@ -26,6 +26,11 @@ Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`) with full **X25519 + NIST 
 | **`SealStream` (16 MiB file, 64 KiB chunks)** | 2.97 ms | **5.66 GB/s** (`5,657 MB/s`) | **8.8 KiB (O(1) RAM)** | **32** |
 | **`OpenStream` (16 MiB file, 64 KiB chunks)** | 2.82 ms | **5.95 GB/s** (`5,949 MB/s`) | **6.3 KiB (O(1) RAM)** | **28** |
 
+### Real-World Takeaways
+- **10 GB file in ~1.8 seconds**: Streaming encryption runs at **5.66–5.95 GB/s**, which is **4–5× faster than 10GbE networks (~1.25 GB/s) and typical NVMe storage** — enabling Hybrid Post-Quantum encryption introduces virtually zero throughput bottleneck.
+- **Constant O(1) memory**: Even when encrypting 100 GB+ archives, heap usage stays under **10 KiB** via pooled 64 KiB frames (`sync.Pool`), eliminating GC pauses under high concurrency.
+- **84% less heap & 12.7× parallel throughput**: Pre-expanded lock-free `Sealer`/`Opener` handles + compact binary wire format scale linearly to **~39,153 full `X25519 + ML-KEM-1024 + AES-256-GCM` Seal+Open operations/sec** (25.5 µs/op on 14 cores).
+
 ---
 
 ## Cryptographic Construction
@@ -43,6 +48,13 @@ Measured on Apple M3 Max (`go1.25.0`, `darwin/arm64`) with full **X25519 + NIST 
 - **Stream Integrity**: `SealStream` / `OpenStream` binds the full binary header, caller AAD, 64-bit chunk index, and final-chunk flag into every 64 KiB AES-256-GCM tag — cryptographically preventing chunk reordering, dropping, duplication, trailing bytes, or premature truncation.
 - **Lock-Free & Zeroized**: `Sealer` and `Opener` are safe for concurrent goroutine use with zero locks, and immediately wipe ephemeral shared secrets and derived keys with `clear()`.
 - **Zero Third-Party Dependencies**: Built 100% on the audited Go standard library.
+
+### Standards & Academic References
+`klariiq-pqc` does **not** invent custom cryptography. Every building block follows peer-reviewed research and ratified international standards:
+- **NIST FIPS 203 (ML-KEM, 2024)**: Module-Lattice-Based Key-Encapsulation Mechanism Standard (CRYSTALS-Kyber).
+- **Hybrid KEM Combiner**: Giacon, Heuer, & Poettering (PKC 2018, *KEM Combiners*) and **IETF CFRG Hybrid KEMs / NIST SP 800-227** — binding ephemeral and static public keys with domain separation in HKDF-SHA256.
+- **STREAM Chunked AEAD**: Hoang, Reyhanitabar, Rogaway, & Vizár (CRYPTO 2015, *Online Authenticated-Encryption*) — nonce-counter + sequence/final-flag AAD binding preventing chunk reordering, dropping, and stream truncation in O(1) memory.
+- **RFC 7748 (X25519)** · **RFC 5869 (HKDF)** · **NIST SP 800-38D (AES-GCM)** · Go standard library constant-time `crypto/mlkem`.
 
 ---
 
