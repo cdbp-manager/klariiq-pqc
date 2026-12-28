@@ -138,4 +138,4 @@ go test -run='^$' -bench=. -benchmem -benchtime=1s ./...
 
 ## 라이선스
 
-Apache License 2.0 — Copyright © 2026 주식회사 코드비플랫 (CodeBPlat Inc.).
+Apache License 2.0 — Copyright © 2026 주식회사 코드비플랫 (CODEBPLAT Inc.).

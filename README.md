@@ -7,7 +7,7 @@
 [![Streaming 5.9 GB/s](https://img.shields.io/badge/Streaming-5.9%20GB%2Fs%20O(1)%20RAM-E0002B)](BENCHMARKS.md)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-2C323C)](LICENSE)
 
-Zero-dependency, high-throughput Go library and CLI for **Hybrid Post-Quantum Envelope & Stream Encryption**, developed and open-sourced by **CodeBPlat Inc. (KLARiiQ)** for transparent cryptographic verification.
+Zero-dependency, high-throughput Go library and CLI for **Hybrid Post-Quantum Envelope & Stream Encryption**, developed and open-sourced by **CODEBPLAT Inc. (KLARiiQ)** for transparent cryptographic verification.
 
 ---
 
@@ -138,4 +138,4 @@ go test -run='^$' -bench=. -benchmem -benchtime=1s ./...
 
 ## License
 
-Apache License 2.0 — Copyright © 2026 CodeBPlat Inc.
+Apache License 2.0 — Copyright © 2026 CODEBPLAT Inc.
