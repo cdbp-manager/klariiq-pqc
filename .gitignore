@@ -1,3 +1,5 @@
 /klariiq-pqc
+*.test
+*.prof
 *.json
 .DS_Store
