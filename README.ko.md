@@ -2,6 +2,7 @@
 
 [English](README.md) | **한국어**
 
+[![CI](https://github.com/cdbp-manager/klariiq-pqc/actions/workflows/ci.yml/badge.svg)](https://github.com/cdbp-manager/klariiq-pqc/actions/workflows/ci.yml)
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go)](https://go.dev/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2C323C)](go.mod)
 [![NIST FIPS 203 ML-KEM](https://img.shields.io/badge/NIST-ML--KEM--1024-2C323C)](https://csrc.nist.gov/pubs/fips/203/final)
@@ -157,16 +158,23 @@ go test -race -v ./...
 # 전체 600개 공식 KpqC KAT 벡터 일괄 검증 (공식 .rsp 파일 경로 지정 시)
 NTRUPLUS_KAT_DIR=/path/to/ntruplus/KAT SMAUGT_KAT_DIR=/path/to/SMAUG-T-1.1.1/kat go test -v ./kpqc/...
 
+# 바이너리 와이어 포맷 퍼징 검증
+go test -fuzz=FuzzOpenBinaryAndStream -fuzztime=10s .
+
 # 벤치마크 실행
 go test -run='^$' -bench=. -benchmem -benchtime=1s ./...
 ```
+
+## 관련 오픈소스 프로젝트
+
+- **[`klariiq-probe`](https://github.com/cdbp-manager/klariiq-probe)** — 외부 의존성 0개 순수 Go 양자내성 TLS(`X25519MLKEM768`) · 47일 단기 인증서 · CycloneDX 1.6 CBOM 진단 스캐너
 
 ## 보안 제보 및 제품 안내
 
 - 보안 취약점은 공개 이슈가 아닌 [SECURITY.md](SECURITY.md)의 비공개 채널로 제보해 주세요.
 - 서드파티 알고리즘 규격 출처 표기: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
-- 엔터프라이즈 양자내성 보안 파일 전송 솔루션 **KLARiiQ Transfer** 소개: https://klariiq.com
+- **KLARiiQ 양자내성 보안 제품군** 소개: https://klariiq.com
 
 ## 라이선스
 
-Apache License 2.0 — Copyright © 2026 주식회사 코드비플랫 (CODEBPLAT Inc.).
+Apache License 2.0 — Copyright © 2026-2027 주식회사 코드비플랫 (CODEBPLAT Inc.).

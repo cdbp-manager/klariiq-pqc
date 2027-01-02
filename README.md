@@ -2,6 +2,7 @@
 
 **English** | [한국어](README.ko.md)
 
+[![CI](https://github.com/cdbp-manager/klariiq-pqc/actions/workflows/ci.yml/badge.svg)](https://github.com/cdbp-manager/klariiq-pqc/actions/workflows/ci.yml)
 [![Go 1.24+](https://img.shields.io/badge/Go-1.24%2B-00ADD8?logo=go)](https://go.dev/)
 [![Zero Dependencies](https://img.shields.io/badge/Dependencies-0-2C323C)](go.mod)
 [![NIST FIPS 203 ML-KEM](https://img.shields.io/badge/NIST-ML--KEM--1024-2C323C)](https://csrc.nist.gov/pubs/fips/203/final)
@@ -157,16 +158,23 @@ go test -race -v ./...
 # Full 600-vector official KpqC KAT verification (optional, point to official .rsp files)
 NTRUPLUS_KAT_DIR=/path/to/ntruplus/KAT SMAUGT_KAT_DIR=/path/to/SMAUG-T-1.1.1/kat go test -v ./kpqc/...
 
+# Fuzz wire-format parsers (must never panic on malformed input)
+go test -fuzz=FuzzOpenBinaryAndStream -fuzztime=10s .
+
 # Benchmarks
 go test -run='^$' -bench=. -benchmem -benchtime=1s ./...
 ```
+
+## Related Open-Source Projects
+
+- **[`klariiq-probe`](https://github.com/cdbp-manager/klariiq-probe)** — Zero-dependency Go Post-Quantum TLS (`X25519MLKEM768`), 47-day certificate lifespan & CycloneDX 1.6 CBOM scanner.
 
 ## Security Policy & Contact
 
 - Please report security vulnerabilities privately via [SECURITY.md](SECURITY.md).
 - Third-party specification attributions: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
-- Learn more about **KLARiiQ Transfer** (Enterprise Post-Quantum MFT & VDI File Transfer): https://klariiq.com
+- Learn more about the **KLARiiQ Post-Quantum Security Suite**: https://klariiq.com
 
 ## License
 
-Apache License 2.0 — Copyright © 2026 CODEBPLAT Inc.
+Apache License 2.0 — Copyright © 2026-2027 CODEBPLAT Inc.
