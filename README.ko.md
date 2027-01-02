@@ -110,7 +110,9 @@ Apple M3 Max (`go1.25.0`, `darwin/arm64`)에서 **X25519 + PQ-KEM + HKDF-SHA256 
 ## CLI 사용법
 
 ```bash
-go install github.com/cdbp-manager/klariiq-pqc/cmd/klariiq-pqc@v1.3.0
+# Homebrew (macOS · Linux) 또는 go install
+brew install cdbp-manager/tap/klariiq-pqc
+# 또는: go install github.com/cdbp-manager/klariiq-pqc/cmd/klariiq-pqc@v1.3.1
 
 # 키 생성 (ml-kem-1024 | smaug-t1/3/5 | ntru+768/864/1152)
 klariiq-pqc keygen -kem ml-kem-1024 -priv pqc_priv.json -pub pqc_pub.json
